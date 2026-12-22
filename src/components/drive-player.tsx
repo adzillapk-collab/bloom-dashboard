@@ -21,7 +21,7 @@ export function DrivePlayer({ version, format }: { version: Version; format: str
   if (version.driveFileId.startsWith("DEMO")) {
     return (
       <div className="stage-screen">
-        <div className="dim grid place-items-center text-center text-[12px]" style={box}>
+        <div className="dim grid place-items-center text-center text-[13px]" style={box}>
           Sample version with no real video.
           <br />
           Upload a new version with a Drive link to see it here.
@@ -44,8 +44,8 @@ export function DrivePlayer({ version, format }: { version: Version; format: str
           />
         </div>
       </div>
-      {version.notes && (
-        <div className="stage-foot text-[12px]">
+      {version.notes && !version.notes.startsWith("Added from Drive") && (
+        <div className="stage-foot text-[13px]">
           <span className="dim">V{version.number} notes:</span> {version.notes}
         </div>
       )}

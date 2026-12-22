@@ -35,7 +35,7 @@ export default async function LoginPage() {
                 <GoogleMark /> Continue with Google
               </a>
             ) : (
-              <div className="text-[12.5px] leading-relaxed">
+              <div className="text-[13px] leading-relaxed">
                 <b className="font-medium">Google login isn&apos;t set up yet.</b>
                 <p className="dim mt-1">
                   Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (the README has the steps). Until then an admin can get in with{" "}
@@ -45,7 +45,7 @@ export default async function LoginPage() {
             )}
           </div>
         </div>
-        {googleReady() && <p className="dim mt-4 text-center text-[12px]">Only for people an admin has added.</p>}
+        {googleReady() && <p className="dim mt-4 text-center text-[13px]">Only for people an admin has added.</p>}
       </div>
     </main>
   );

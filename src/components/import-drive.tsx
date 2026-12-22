@@ -2,7 +2,7 @@
 
 import { createContext, useActionState, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { FileText, FolderDown, FolderOpen, Sparkles } from "lucide-react";
+import { ChevronRight, FileText, FolderDown, FolderOpen, Sparkles } from "lucide-react";
 import type { Client, Member, Project } from "@/db/schema";
 import { clientAds, importVideos, lookupVideos, type VideoPreview } from "@/app/actions";
 import { copyText } from "@/lib/copy";
@@ -44,7 +44,7 @@ export function ImportDriveProvider({ data, children }: { data: Data; children: 
         sub={
           opts.variationOf
             ? `Each video becomes a variation of "${opts.variationOf.title}", linked to it.`
-            : "From Google Drive: a whole folder, or just one or two videos."
+            : "Paste a Google Drive folder or video links."
         }
       >
         {session > 0 && <ImportForm key={session} data={data} opts={opts} onCancel={() => setOpen(false)} />}
@@ -182,7 +182,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
       <div className="dw-body">
         <div className="sec">
           <div className="sec-body pt-4">
-            <Field label="Google Drive links" htmlFor="imp-url" hint={`A folder link, or video links one per line. They must be shared as "Anyone with the link".`}>
+            <Field label="Google Drive link" htmlFor="imp-url" hint={`Shared as "Anyone with the link". Several videos? One link per line.`}>
               <Textarea
                 id="imp-url"
                 name="links"
@@ -203,20 +203,22 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
               />
             </Field>
             <div className="mt-2">
-              <Button onClick={() => look()} disabled={looking || !links.trim()}>
+              <Button variant={source ? "default" : "primary"} onClick={() => look()} disabled={looking || !links.trim()}>
                 {looking ? "Reading…" : source ? "Read again" : "Find videos"}
               </Button>
             </div>
             {preview?.error && <div className="err mt-2">{preview.error}</div>}
-            <details className="mt-3 text-[12px]">
-              <summary className="link cursor-pointer select-none">Made with Claude? Paste its descriptions</summary>
+            <details className="more mt-4">
+              <summary>
+                <ChevronRight size={15} /> Made with Claude? Paste its descriptions
+              </summary>
               <div className="mt-2">
                 <Textarea
                   name="details"
                   rows={4}
                   value={pasted}
                   aria-label={`${DETAILS_FILE} from Claude`}
-                  className="mono !text-[11.5px]"
+                  className="mono !text-[12.5px]"
                   onChange={(e) => setPasted(e.target.value)}
                   onBlur={() => pasted.trim() && look()}
                   placeholder={`Paste what Claude wrote as ${DETAILS_FILE}. Not needed if that file is in the folder.`}
@@ -237,19 +239,19 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                   {fresh.length > 1 && (
                     <button
                       type="button"
-                      className="link bg-transparent text-[12px]"
+                      className="link bg-transparent text-[13px]"
                       onClick={() => setPicked(tickedNew.length === fresh.length ? new Set() : new Set(fresh.map((v) => v.id)))}
                     >
                       {tickedNew.length === fresh.length ? "Untick all" : "Tick all new"}
                     </button>
                   )}
                 </div>
-                <div className="dim mb-3 text-[12px]">
+                <div className="dim mb-3 text-[13px]">
                   {plural(source.videos.length, "video")}
                   {already > 0 && ` · ${already} already in Creative Hub`}
                 </div>
                 {source.subfolders.length > 0 && (
-                  <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px]">
                     <span className="dim">Open a folder inside:</span>
                     {source.subfolders.map((f) => (
                       <Button
@@ -268,7 +270,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                   </div>
                 )}
                 {details && (
-                  <div className={cx("mb-3 flex items-start gap-2 text-[12px]", details.error && "text-red")}>
+                  <div className={cx("mb-3 flex items-start gap-2 text-[13px]", details.error && "text-red")}>
                     <FileText size={13} className="mt-0.5 shrink-0" />
                     <span>
                       <b className="font-medium">{details.from}</b>
@@ -337,7 +339,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                                   </optgroup>
                                 )}
                               </select>
-                              {!original && asMap[v.id] === undefined && asFor(v) !== "new" && <span className="text-[11px] text-green">Matched</span>}
+                              {!original && asMap[v.id] === undefined && asFor(v) !== "new" && <span className="text-[13px] text-green">Matched</span>}
                             </span>
                           )}
                           {!v.existing && isVariation(v) && picked.has(v.id) && (
@@ -351,7 +353,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                             />
                           )}
                           {v.existing && (
-                            <span className="dim block text-[11.5px]">
+                            <span className="dim block text-[13px]">
                               {v.existing.clientId !== clientId
                                 ? "Already in Creative Hub under another client"
                                 : inThisProject(v)
@@ -367,7 +369,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                             <Tag>{v.existing.code}</Tag>
                           </Link>
                         ) : (
-                          <span className="dim shrink-0 text-[11.5px] num">
+                          <span className="dim shrink-0 text-[13px] num">
                             {v.width && v.height ? `${v.width}×${v.height}` : ""}
                             {v.durationSec ? ` · ${formatTimestamp(v.durationSec).replace(/\.\d$/, "")}` : ""}
                           </span>
@@ -429,6 +431,12 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                       <Input id="imp-name" name="projectName" value={projectName} required onChange={(e) => setProjectName(e.target.value)} />
                     </Field>
                   )}
+                  <details className="more">
+                    <summary>
+                      <ChevronRight size={15} /> {stage === "live" ? "Already live" : "Goes to review"}
+                      {assigneeId && `, changes go to ${data.team.find((m) => String(m.id) === assigneeId)?.name}`}
+                    </summary>
+                    <div className="mt-3">
                   <div className="cols">
                     <Field label="Editor" htmlFor="imp-editor" hint="Gets it back if changes are requested.">
                       <Select id="imp-editor" name="assigneeId" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
@@ -451,6 +459,8 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                       </Select>
                     </Field>
                   </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -459,7 +469,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
       </div>
       <div className="dw-foot">
         {state?.error && <span className="err mr-auto">{state.error}</span>}
-        {!state?.error && parts.length > 0 && describeCount > 0 && <span className="dim mr-auto text-[12px]">Details added to {describeCount} existing.</span>}
+        {!state?.error && parts.length > 0 && describeCount > 0 && <span className="dim mr-auto text-[13px]">Details added to {describeCount} existing.</span>}
         <Button onClick={onCancel}>Cancel</Button>
         <SubmitButton pendingText="Adding…" disabled={!source || looking || (ticked.length === 0 && describeCount === 0)}>
           {submitLabel}
@@ -474,29 +484,11 @@ function editorsOf(team: Member[]) {
   return team.filter((m) => can.edit(m.role)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
 }
 
-/** Sidebar button: the Claude prompt for new ads. Variations have their own, on the ad. */
-export function CopyPromptButton({ naming }: { naming: { angle: string[]; hook: string[] } }) {
-  const toast = useToast();
-  return (
-    <Button
-      block
-      title={`For new ads: makes Claude write ${DETAILS_FILE} with them, so they're searchable. For variations, open the ad.`}
-      onClick={async () => {
-        await copyText(claudePrompt({ angles: naming.angle, hooks: naming.hook }));
-        toast("Prompt copied. For variations of an ad, use the prompt on that ad.");
-      }}
-    >
-      <Sparkles size={14} />
-      <span className="lab">Claude prompt: new ads</span>
-    </Button>
-  );
-}
-
 /** Copies the prompt that makes Claude write creatives.json with the ads. */
 function PromptHelp({ naming, services }: { naming: { angle: string[]; hook: string[] }; services: string[] }) {
   const toast = useToast();
   return (
-    <div className="box mt-3 flex items-start gap-3 text-[12px]">
+    <div className="box mt-3 flex items-start gap-3 text-[13px]">
       <Sparkles size={14} className="mt-0.5 shrink-0 text-blue-text" />
       <span className="min-w-0 flex-1">
         Give Claude this prompt in the chat where you make the ads. It writes <span className="mono">{DETAILS_FILE}</span>: put it in the folder or paste it

@@ -32,7 +32,7 @@ export function PartnerAccount({ partner: p }: { partner: Person }) {
   const error = useActionFeedback(state, "Saved");
   return (
     <form key={`${p.name}|${p.email}`} action={action} className="fields">
-      {!p.active && <div className="text-[12.5px] text-amber">Switched off: {p.name} can&apos;t sign in.</div>}
+      {!p.active && <div className="text-[13px] text-amber">Switched off: {p.name} can&apos;t sign in.</div>}
       <div className="cols">
         <Field label="Name" htmlFor="p-name">
           <Input id="p-name" name="name" defaultValue={p.name} required />

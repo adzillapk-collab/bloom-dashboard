@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink, FolderOpen } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { deleteClient, setClientArchived } from "@/app/actions";
-import { getClient, getPartners, getProjects, getWeeklyStats } from "@/lib/queries";
+import { getClient, getPartners, getProjects, getWeeklyStats, listCreatives } from "@/lib/queries";
 import { canSeeClient, currentCanSee } from "@/lib/access";
 import { isTeamRole } from "@/lib/format";
 import { requireMember } from "@/lib/session";
-import { Ago, Badge, Due, EmptyState, Tag, TopBar, cx } from "@/components/ui";
+import { ClientMark, EmptyState, TopBar, cx } from "@/components/ui";
 import { ActionButton } from "@/components/client";
 import { ClientForm } from "@/components/client-form";
 import { NewCampaignButton } from "@/components/new-campaign";
 import { ImportDriveButton } from "@/components/import-drive";
-import { StageBar, StageSummary } from "@/components/progress-bar";
+import { CampaignCard, coversOf } from "@/components/campaign-card";
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; archived?: string; deleted?: string; ads?: string }> };
 
@@ -32,27 +32,17 @@ export default async function ClientPage({ params, searchParams }: Params) {
   // Brand & settings is ours; partners see the campaigns.
   const tab = sp.tab === "settings" && team ? "settings" : "campaigns";
   const showArchived = sp.archived === "1";
-  const [campaigns, stats] = await Promise.all([getProjects({ clientId: client.id, includeArchived: showArchived }), getWeeklyStats()]);
+  const [campaigns, stats, rows] = await Promise.all([getProjects({ clientId: client.id, includeArchived: showArchived }), getWeeklyStats(), listCreatives({ clientId: client.id })]);
+  const cover = coversOf(rows);
   const week = stats.clients.find((s) => s.client.id === client.id);
 
   return (
     <>
       <TopBar
-        title={
-          <span className="flex items-center gap-2">
-            {client.name} <Tag>{client.code}</Tag>
-          </span>
-        }
-        sub={[client.businessName !== client.name && client.businessName, client.location].filter(Boolean).join(" · ")}
+        before={<ClientMark client={client} size={38} />}
+        title={client.name}
+        sub={week && week.quota > 0 ? `${week.delivered} of ${week.quota} approved this week` : client.businessName !== client.name && client.businessName}
       >
-        {team && <div className="seg">
-          <Link href={`/clients/${client.id}`} className={cx(tab === "campaigns" && "on")}>
-            Campaigns <span className="n">{campaigns.filter((c) => !c.archived).length}</span>
-          </Link>
-          <Link href={`/clients/${client.id}?tab=settings`} className={cx(tab === "settings" && "on")}>
-            Brand & settings
-          </Link>
-        </div>}
         {team && !client.archived && tab === "campaigns" && (
           <>
             <NewCampaignButton clientId={client.id} />
@@ -62,103 +52,48 @@ export default async function ClientPage({ params, searchParams }: Params) {
       </TopBar>
 
       <div className="content">
+        {team && (
+          <div className="toolbar">
+            <div className="seg">
+              <Link href={`/clients/${client.id}`} className={cx(tab === "campaigns" && "on")}>
+                Campaigns
+              </Link>
+              <Link href={`/search?client=${client.id}`}>All ads</Link>
+              <Link href={`/clients/${client.id}?tab=settings`} className={cx(tab === "settings" && "on")}>
+                Settings
+              </Link>
+            </div>
+          </div>
+        )}
         {sp.deleted && (
-          <div className="box mb-4 text-[12.5px]">
-            Deleted the campaign <b className="font-medium">{sp.deleted}</b>
+          <div className="flash">
+            Deleted {sp.deleted}
             {Number(sp.ads) > 0 ? ` and its ${sp.ads} ad${sp.ads === "1" ? "" : "s"}` : ""}.
           </div>
         )}
         {tab === "campaigns" ? (
           <>
-            {week && week.quota > 0 && (
-              <div className="metrics !grid-cols-3">
-                <div className="metric">
-                  <div className="m-label">
-                    <i className="dot-grey" />
-                    Approved this week
-                  </div>
-                  <div className="m-value">
-                    {week.delivered}
-                    <small> / {week.quota}</small>
-                  </div>
-                </div>
-                <div className="metric">
-                  <div className="m-label">
-                    <i className="dot-amber" />
-                    In review
-                  </div>
-                  <div className="m-value">{week.inReview}</div>
-                </div>
-                <div className="metric">
-                  <div className="m-label">
-                    <i className="dot-green" />
-                    Ready to launch
-                  </div>
-                  <div className="m-value">{week.ready}</div>
-                </div>
-              </div>
-            )}
-
             {campaigns.length === 0 ? (
-              <EmptyState title={`No campaigns for ${client.name} yet.`}>Start one with New campaign: name it, link the footage folder, say what&apos;s needed.</EmptyState>
+              <EmptyState title="No campaigns yet" actions={team && !client.archived && <ImportDriveButton primary label="Add videos from Drive" opts={{ clientId: client.id }} />}>
+                {team ? "Paste a Drive folder and it becomes a campaign." : "They'll show up here when the team starts one."}
+              </EmptyState>
             ) : (
               <div className="campaigns">
-                {campaigns.map((p) => {
-                  const done = p.counts.approved + p.counts.live;
-                  return (
-                    <Link key={p.id} href={`/campaigns/${p.id}`} className={cx("ccard", p.archived && "opacity-60")}>
-                      <div className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="ccard-title">{p.name}</div>
-                          <div className="ccard-meta">
-                            {p.total === 0 ? "No ads yet" : `${p.total} ad${p.total === 1 ? "" : "s"} · ${done} approved`}
-                            {" · "}
-                            <Ago date={p.lastActivity ?? p.createdAt} />
-                          </div>
-                        </div>
-                        {p.archived ? <Badge>Archived</Badge> : p.total === 0 ? <Badge tone="blue">New</Badge> : p.counts.review > 0 ? <Badge tone="amber">{p.counts.review} to review</Badge> : null}
-                      </div>
-                      {p.brief && <div className="ccard-brief">{p.brief}</div>}
-                      <div className="mt-auto pt-3">
-                        {p.total > 0 && (
-                          <>
-                            <StageBar counts={p.counts} total={p.total} />
-                            <div className="mt-1.5">
-                              <StageSummary counts={p.counts} />
-                            </div>
-                          </>
-                        )}
-                        <div className="ccard-foot">
-                          {p.footageFolderUrl ? (
-                            <span className="inline-flex items-center gap-1">
-                              <FolderOpen size={12} /> Footage linked
-                            </span>
-                          ) : (
-                            <span>No footage link</span>
-                          )}
-                          <div className="spacer" />
-                          <Due due={p.dueDate} />
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
+                {campaigns.map((p) => (
+                  <CampaignCard key={p.id} p={p} covers={cover(p.id)} showClient={false} />
+                ))}
               </div>
             )}
-            <div className="mt-4 text-[12px]">
-              <Link href={showArchived ? `/clients/${client.id}` : `/clients/${client.id}?archived=1`} className="dim hover:text-text">
+            {team && (
+              <Link href={showArchived ? `/clients/${client.id}` : `/clients/${client.id}?archived=1`} className="dim mt-6 inline-block text-[13px] hover:text-text">
                 {showArchived ? "Hide archived campaigns" : "Show archived campaigns"}
               </Link>
-              <span className="dim"> · </span>
-              <Link href={`/search?client=${client.id}`} className="link">
-                All of {client.name}&apos;s ads
-              </Link>
-            </div>
+            )}
           </>
         ) : (
           <>
             {client.assetsFolderUrl && (
-              <a href={client.assetsFolderUrl} target="_blank" rel="noreferrer" className="link mb-4 inline-flex items-center gap-1 text-[12.5px]">
+              <a href={client.assetsFolderUrl} target="_blank" rel="noreferrer" className="btn sm mb-5">
                 Open {client.name}&apos;s main footage folder <ExternalLink size={12} />
               </a>
             )}

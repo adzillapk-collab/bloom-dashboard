@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useActionState, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { ExternalLink, Pencil } from "lucide-react";
+import { Clock, Pencil } from "lucide-react";
 import type { Client, Comment, Member, Project, Version } from "@/db/schema";
 import type { CreativeRow } from "@/lib/queries";
 import {
@@ -14,8 +14,8 @@ import {
   updateDetails,
 } from "@/app/actions";
 import { formatTimestamp, shortDate } from "@/lib/format";
-import { ActionButton, CopyButton, Section, SubmitButton, useActionFeedback, useToast } from "./client";
-import { Ago, Avatar, Button, Field, Input, Select, StatusBadge, Tag, Textarea, cx } from "./ui";
+import { CopyButton, SubmitButton, Tabs, useActionFeedback, useToast } from "./client";
+import { Ago, Avatar, Button, Field, Input, Select, Textarea, cx } from "./ui";
 import { DrivePlayer } from "./drive-player";
 import { ImportDriveButton } from "./import-drive";
 import { Variations } from "./variations";
@@ -32,7 +32,7 @@ function parseTime(input: string): number | null {
   return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0];
 }
 
-/** Video on the left, its notes on the right; brief, ad name and history underneath. */
+/** Video on the left, what to do and the notes on the right, everything else in tabs underneath. */
 export function Workspace(props: {
   c: CreativeRow;
   me: Member;
@@ -43,6 +43,8 @@ export function Workspace(props: {
   activity: ActivityRow[];
   family: CreativeRow[];
   canUpload: boolean;
+  /** The panel that says where the ad is and what to do next. */
+  decide: ReactNode;
   /** Our team. Partners watch, note and approve; they don't edit the brief or add variations. */
   isTeam: boolean;
   /** This person approves this ad, so their note sends it back. */
@@ -64,10 +66,6 @@ export function Workspace(props: {
     [comments, version, latest],
   );
 
-  function selectVersion(id: number) {
-    setVersionId(id);
-  }
-
   const editorStage = c.status === "brief" || c.status === "editing" || c.status === "revisions";
   const openOnVersion = versionComments.filter((cm) => !cm.resolved).length;
   const earlierOpen = versions
@@ -77,7 +75,29 @@ export function Workspace(props: {
 
   const original = c.parentId ? props.family.find((f) => f.id === c.parentId) : undefined;
 
-  const brief = <BriefSection c={c} client={c.client} team={props.team} naming={props.naming} defaultOpen={!version || editorStage} canEdit={props.isTeam} />;
+  const next = (latest?.number ?? 0) + 1;
+  const folder = c.client.deliveryFolderUrl ? (
+    <a href={c.client.deliveryFolderUrl} target="_blank" rel="noreferrer" className="link">
+      {c.client.name}&apos;s Drive folder
+    </a>
+  ) : (
+    "Google Drive"
+  );
+
+  const tabs = [
+    props.isTeam && {
+      key: "variations",
+      label: (
+        <>
+          Variations {props.family.length > 1 && <span className="n">{props.family.length - 1}</span>}
+        </>
+      ),
+      body: <Variations c={c} family={props.family} naming={props.naming} team={props.team} campaigns={props.campaigns} />,
+    },
+    { key: "brief", label: "Brief", body: <Brief c={c} client={c.client} team={props.team} naming={props.naming} canEdit={props.isTeam} /> },
+    props.isTeam && { key: "details", label: "What's in it", body: <Details c={c} /> },
+    { key: "history", label: "History", body: <History versions={versions} activity={props.activity} /> },
+  ].filter((t) => !!t);
 
   return (
     <div className="work">
@@ -86,87 +106,58 @@ export function Workspace(props: {
           {version ? (
             <>
               <div className="stage-head">
-                <div className="seg">
-                  {versions
-                    .slice()
-                    .reverse()
-                    .map((v) => (
-                      <button key={v.id} type="button" className={cx(v.id === version.id && "on")} onClick={() => selectVersion(v.id)}>
-                        <span className="mono">V{v.number}</span>
-                        {v.status === "approved" && <span className="text-green">✓</span>}
-                        {v.status === "changes_requested" && <span className="text-red">•</span>}
-                      </button>
-                    ))}
-                </div>
-                <span className="dim ml-1 hidden text-[12px] sm:inline">
-                  {version.status === "draft" && "Not submitted yet"}
-                  {version.status === "in_review" && "In review"}
-                  {version.status === "approved" && "Approved"}
-                  {version.status === "changes_requested" && "Changes requested"}
-                  {" · "}
-                  <Ago date={version.createdAt} />
-                </span>
+                {versions.length > 1 ? (
+                  <div className="seg">
+                    {versions
+                      .slice()
+                      .reverse()
+                      .map((v) => (
+                        <button key={v.id} type="button" className={cx(v.id === version.id && "on")} onClick={() => setVersionId(v.id)}>
+                          V{v.number}
+                        </button>
+                      ))}
+                  </div>
+                ) : (
+                  <span className="dim px-2 text-[13px]">
+                    V1 · <Ago date={version.createdAt} />
+                  </span>
+                )}
                 <div className="spacer" />
-                <CopyButton text={version.driveUrl} label="Copy Drive link" done="Drive link copied. Send it to the client." />
-                <a href={version.driveUrl} target="_blank" rel="noreferrer" className="btn sm ghost">
-                  Open in Drive <ExternalLink size={13} />
-                </a>
+                <CopyButton text={version.driveUrl} label="Copy Drive link" done="Link copied. Send it to the client." />
               </div>
               <DrivePlayer key={version.id} version={version} format={c.format} />
             </>
           ) : (
-            <div className="stage-empty">
-              {props.canUpload ? (
-                <div className="uploader">
-                  <h3>Upload the first version</h3>
-                  <p>
-                    Export from CapCut or Premiere, upload it to{" "}
-                    {c.client.deliveryFolderUrl ? (
-                      <a href={c.client.deliveryFolderUrl} target="_blank" rel="noreferrer" className="link">
-                        {c.client.name}&apos;s Drive folder
-                      </a>
-                    ) : (
-                      `${c.client.name}'s Drive folder`
-                    )}
-                    , then paste the file&apos;s link here.
-                  </p>
-                  <UploadForm creativeId={c.id} nextNumber={1} />
-                </div>
-              ) : (
-                <div className="text-center">
-                  <div className="text-[14px] font-semibold">No video yet</div>
-                  <div className="dim mt-1">{c.assignee ? `${c.assignee.name} hasn't uploaded a version.` : "Nobody is assigned yet."}</div>
-                </div>
-              )}
+            <div className="stage-empty sky">
+              <div className="uploader">
+                {props.canUpload ? (
+                  <>
+                    <h3>Add the first version</h3>
+                    <p>Put the finished video in {folder}, then paste its link here.</p>
+                    <UploadForm creativeId={c.id} nextNumber={1} />
+                  </>
+                ) : (
+                  <>
+                    <h3>No video yet</h3>
+                    <p className="!mb-0">{c.assignee ? `${c.assignee.name} is working on it.` : "Nobody is assigned yet."}</p>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
 
         {version && props.canUpload && editorStage && (
-          <div className="panel mt-3">
+          <div className="panel mt-4">
             <div className="panel-body">
-              <div className="mb-2 flex flex-wrap items-baseline gap-2">
-                <b className="text-[12.5px] font-semibold">Upload V{(latest?.number ?? 0) + 1}</b>
-                <span className="dim text-[12px]">
-                  Export, upload to{" "}
-                  {c.client.deliveryFolderUrl ? (
-                    <a href={c.client.deliveryFolderUrl} target="_blank" rel="noreferrer" className="link">
-                      the Drive folder
-                    </a>
-                  ) : (
-                    "the Drive folder"
-                  )}
-                  , paste the file link.
-                </span>
+              <div className="mb-3">
+                <b className="font-semibold">Add V{next}</b> <span className="dim">Put it in {folder}, then paste its link.</span>
               </div>
-              <UploadForm creativeId={c.id} nextNumber={(latest?.number ?? 0) + 1} inline />
+              <UploadForm creativeId={c.id} nextNumber={next} inline />
               {c.project?.driveFolderUrl && (
-                <div className="dim mt-3 flex flex-wrap items-center gap-2 text-[12px]">
-                  Already exported V{(latest?.number ?? 0) + 1} into the campaign&apos;s Drive folder?
-                  <ImportDriveButton
-                    label="Update from Drive"
-                    opts={{ folderUrl: c.project.driveFolderUrl, projectId: c.project.id, clientId: c.clientId }}
-                  />
+                <div className="dim mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+                  Already in the campaign&apos;s folder?
+                  <ImportDriveButton sm label="Update from Drive" opts={{ folderUrl: c.project.driveFolderUrl, projectId: c.project.id, clientId: c.clientId }} />
                 </div>
               )}
             </div>
@@ -174,83 +165,66 @@ export function Workspace(props: {
         )}
 
         {original && (
-          <div className="box mt-3 text-[12.5px]">
+          <p className="dim mt-4 px-1 text-[13px]">
             Variation of{" "}
             <Link href={`/creatives/${original.id}`} className="link">
-              {original.code} · {original.title}
+              {original.title}
             </Link>
-            {c.variantNote && (
-              <>
-                . <b className="font-medium">What&apos;s different:</b> {c.variantNote}
-              </>
-            )}
-          </div>
+            {c.variantNote && `: ${c.variantNote}`}
+          </p>
         )}
 
-        {props.isTeam && <Variations c={c} family={props.family} naming={props.naming} team={props.team} campaigns={props.campaigns} />}
-
-        <div className="panel mt-3">
-          {version && brief}
-          {props.isTeam && <DetailsSection c={c} />}
-          {props.isTeam && <Section title="Ad name" defaultOpen={c.status === "approved"}>
-            <div className="adname mb-3">
-              <span>{c.name}</span>
-              <CopyButton text={c.name} />
-            </div>
-            <div className="hint mb-3 !mt-0">CREATIVEID_FORMAT_ANGLE_HOOK_VERSION. Change the parts by editing the brief.</div>
-          </Section>}
-
-          <Section title="History" defaultOpen={false} aside={`${versions.length} version${versions.length === 1 ? "" : "s"}`}>
-            {versions.length > 0 && (
-              <div className="rows mb-3">
-                {versions.map((v) => (
-                  <div key={v.id} className="row">
-                    <span className="mono w-7 font-medium">V{v.number}</span>
-                    <span className="dim min-w-0 flex-1 truncate">{v.notes || "No notes"}</span>
-                    <span className="dim">{shortDate(v.createdAt)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="rows">
-              {props.activity.map((a) => (
-                <div key={a.id} className="row !items-start !py-2">
-                  <Avatar member={a.actor} size={18} />
-                  <span className="min-w-0 flex-1">
-                    <span className="text-text">{a.actor?.name ?? "Someone"}</span> <span className="dim">{a.message}</span>
-                  </span>
-                  <span className="dim shrink-0 text-[11px]">
-                    <Ago date={a.createdAt} />
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Section>
+        <div className="panel mt-4">
+          <Tabs tabs={tabs} initial={!version || editorStage || !props.isTeam ? "brief" : "variations"} />
         </div>
       </div>
 
-      {/* Right column: the notes for the version on screen. Before any upload, the brief sits here instead. */}
-      <aside className="notes panel">
-        {version ? (
-          <>
+      <aside className="rail">
+        {props.decide}
+        {version && (
+          <section className="panel notes">
             <div className="panel-head">
-              <h2>Notes · V{version.number}</h2>
-              <span className={cx("sub", openOnVersion > 0 && "!text-amber")}>
-                {openOnVersion ? `${openOnVersion} open` : versionComments.length ? "All fixed" : "None yet"}
+              <h2>Notes</h2>
+              <span className="sub">
+                {versions.length > 1 && `V${version.number} · `}
+                {openOnVersion ? `${openOnVersion} open` : versionComments.length ? "all fixed" : "none yet"}
               </span>
             </div>
-            {earlierOpen && earlierOpen.v.id !== version.id && (
-              <button type="button" className="box m-3 mb-0 text-left text-[12px]" onClick={() => selectVersion(earlierOpen.v.id)}>
-                <span className="text-amber">V{earlierOpen.v.number} has {earlierOpen.n} open note{earlierOpen.n === 1 ? "" : "s"}.</span>{" "}
-                <span className="link">Show them</span>
+            {earlierOpen && (
+              <button type="button" className="link px-[18px] pt-3 text-left text-[13px]" onClick={() => setVersionId(earlierOpen.v.id)}>
+                V{earlierOpen.v.number} still has {earlierOpen.n} open note{earlierOpen.n === 1 ? "" : "s"}
               </button>
             )}
             <Feedback sendsBack={props.isReviewer && version.status === "in_review"} creativeId={c.id} version={version} comments={versionComments} me={me} />
-          </>
-        ) : (
-          brief
+          </section>
         )}
       </aside>
+    </div>
+  );
+}
+
+function History({ versions, activity }: { versions: Version[]; activity: ActivityRow[] }) {
+  return (
+    <div className="rows">
+      {versions.map((v) => (
+        <div key={`v${v.id}`} className="row">
+          <b className="w-7 font-semibold">V{v.number}</b>
+          <span className="dim min-w-0 flex-1 truncate">{v.notes || "Added"}</span>
+          <span className="dim">{shortDate(v.createdAt)}</span>
+        </div>
+      ))}
+      {activity.map((a) => (
+        <div key={a.id} className="row">
+          <Avatar member={a.actor} size={22} />
+          <span className="min-w-0 flex-1">
+            {a.actor?.name ?? "Someone"} <span className="dim">{a.message}</span>
+          </span>
+          <span className="dim shrink-0 text-[13px]">
+            <Ago date={a.createdAt} />
+          </span>
+        </div>
+      ))}
+      {versions.length + activity.length === 0 && <span className="dim">Nothing yet.</span>}
     </div>
   );
 }
@@ -327,17 +301,11 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
   return (
     <div className="notes-body">
       <div className="notes-list">
-        {comments.length === 0 && (
-          <div className="dim px-4 py-6 text-center text-[12px]">
-            No notes on V{version.number} yet.
-            <br />
-            Pause the video, note the time it shows, and write what to change.
-          </div>
-        )}
+        {comments.length === 0 && <div className="dim px-6 py-7 text-center text-[13px]">Pause where something&apos;s off, type that time, and say what to change.</div>}
         {visible.map((cm) => (
           <div key={cm.id} className={cx("cmt", cm.resolved && "resolved")}>
             <div className="cmt-head">
-              <Avatar member={cm.author} size={18} />
+              <Avatar member={cm.author} size={22} />
               <b>{cm.author?.name ?? "Someone"}</b>
               {cm.timestampSec !== null && <span className="tc">{formatTimestamp(cm.timestampSec).replace(/\.0$/, "")}</span>}
               <span className="when">
@@ -358,7 +326,7 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
           </div>
         ))}
         {resolvedCount > 0 && (
-          <button type="button" className="dim px-4 py-2 text-left text-[11.5px] hover:text-text" onClick={() => setShowResolved((s) => !s)}>
+          <button type="button" className="dim px-[18px] py-2 text-left text-[13px] hover:text-text" onClick={() => setShowResolved((s) => !s)}>
             {showResolved ? `Hide ${resolvedCount} fixed` : `Show ${resolvedCount} fixed`}
           </button>
         )}
@@ -371,32 +339,31 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
           if (draft.trim()) post();
         }}
       >
-        <Textarea
-          id="comment-body"
-          rows={3}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft.trim()) {
-              e.preventDefault();
-              post();
-            }
-          }}
-          placeholder="What should change?"
-        />
-        <div className="composer-foot">
-          <label className="!gap-2">
-            <span>At</span>
-            <Input value={at} onChange={(e) => setAt(e.target.value)} placeholder="0:12" aria-label="Time in the video (optional)" className="!h-[26px] !w-16 mono" />
-          </label>
-          <span className="dim text-[11px]">optional</span>
-          <div className="spacer" />
-          <Button type="submit" variant="primary" sm disabled={pending || !draft.trim()}>
-            {pending ? "Posting…" : "Add note"}
-          </Button>
-        </div>
-        <div className="kbd">
-          {sendsBack ? "Adding a note sends this version back to the editor. " : ""}Ctrl + Enter to post
+        <div className="composer-box">
+          <Textarea
+            id="comment-body"
+            rows={2}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft.trim()) {
+                e.preventDefault();
+                post();
+              }
+            }}
+            placeholder="What should change?"
+            aria-label="Note"
+          />
+          <div className="composer-foot">
+            <label title="Time in the video (optional)">
+              <Clock size={14} />
+              <Input value={at} onChange={(e) => setAt(e.target.value)} placeholder="0:12" aria-label="Time in the video (optional)" className="!h-[30px] !w-[62px] !px-2 !text-[13px]" />
+            </label>
+            <div className="spacer" />
+            <Button type="submit" variant="primary" sm disabled={pending || !draft.trim()} title="Ctrl + Enter">
+              {pending ? "Sending…" : sendsBack ? "Send back with note" : "Add note"}
+            </Button>
+          </div>
         </div>
       </form>
     </div>
@@ -405,19 +372,17 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
 
 // ---------------------------------------------------------------- brief
 
-function BriefSection({
+function Brief({
   c,
   client,
   team,
   naming,
-  defaultOpen,
   canEdit,
 }: {
   c: CreativeRow;
   client: Client;
   team: Member[];
   naming: Naming;
-  defaultOpen: boolean;
   canEdit: boolean;
 }) {
   const [editing, setEditing] = useState(false);
@@ -426,46 +391,36 @@ function BriefSection({
   const withCurrent = (list: string[], v: string) => (v && !list.includes(v) ? [v, ...list] : list);
 
   return (
-    <Section title="Brief" aside={c.service || undefined} defaultOpen={defaultOpen}>
+    <>
       {!editing ? (
         <div className="fields">
+          {c.brief ? <div className="prose max-w-[72ch]">{c.brief}</div> : <div className="dim">No brief written.</div>}
           <dl className="kv">
-            <dt>Editor</dt>
-            <dd>{c.assignee?.name ?? "Unassigned"}</dd>
-            <dt>Due</dt>
-            <dd>{c.dueDate ? shortDate(c.dueDate + "T00:00:00") : "No date"}</dd>
-            <dt>Format</dt>
-            <dd>{c.format || "–"}</dd>
-            <dt>Angle</dt>
-            <dd>{c.angle || "–"}</dd>
-            <dt>Hook</dt>
-            <dd>{c.hook || "–"}</dd>
-            {c.variantNote && (
-              <>
-                <dt>Change</dt>
-                <dd>{c.variantNote}</dd>
-              </>
-            )}
+            {(
+              [
+                ["Editor", c.assignee?.name],
+                ["Due", c.dueDate && shortDate(c.dueDate + "T00:00:00")],
+                ["Service", c.service],
+                ["Format", c.format],
+                ["Angle", c.angle],
+                ["Hook", c.hook],
+                ["Change", c.variantNote],
+                ["End card", client.endCardText],
+                ["CTA", client.cta],
+              ] as const
+            )
+              .filter(([, v]) => v)
+              .map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </Fragment>
+              ))}
           </dl>
-          {c.brief ? <div className="prose">{c.brief}</div> : <div className="dim">No brief written.</div>}
           {c.sourceFootage && (
             <div>
               <div className="lbl">Footage to use</div>
               <Linkified text={c.sourceFootage} />
-            </div>
-          )}
-          {(client.endCardText || client.cta) && (
-            <div className="box text-[12px]">
-              {client.endCardText && (
-                <div>
-                  <span className="dim">End card:</span> {client.endCardText}
-                </div>
-              )}
-              {client.cta && (
-                <div>
-                  <span className="dim">CTA:</span> {client.cta}
-                </div>
-              )}
             </div>
           )}
           {canEdit && (
@@ -549,20 +504,18 @@ function BriefSection({
           </div>
         </form>
       )}
-    </Section>
+    </>
   );
 }
 
 /** What's in the video. Filled in from Claude's file when there is one; search and the variations prompt use it. */
-function DetailsSection({ c }: { c: CreativeRow }) {
+function Details({ c }: { c: CreativeRow }) {
   const [state, action] = useActionState(updateDetails.bind(null, c.id), undefined);
   const error = useActionFeedback(state, "Saved");
-  const empty = !c.summary && !c.script && !c.onScreenText;
   return (
-    <Section title="What's in this ad" defaultOpen={false} aside={empty ? "Empty" : undefined}>
-      {/* Keyed on the saved values, so the form shows them again after saving. */}
+    // Keyed on the saved values, so the form shows them again after saving.
       <form key={[c.summary, c.script, c.onScreenText, ...c.tags].join("|")} action={action} className="fields">
-        <div className="hint !mt-0">Makes the ad findable by what&apos;s in it, and gives Claude what it needs to make variations.</div>
+        <div className="hint !mt-0">Lets you find this ad by what&apos;s in it, and helps Claude make variations.</div>
         <Field label="Summary" htmlFor="d-summary">
           <Textarea id="d-summary" name="summary" rows={2} defaultValue={c.summary} placeholder="What the viewer sees, and the idea" />
         </Field>
@@ -582,7 +535,6 @@ function DetailsSection({ c }: { c: CreativeRow }) {
           <SubmitButton sm>Save</SubmitButton>
         </div>
       </form>
-    </Section>
   );
 }
 

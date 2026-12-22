@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { getClients, getPartners, getProjects, getWeeklyStats } from "@/lib/queries";
 import { requireTeam } from "@/lib/access";
 import type { Member } from "@/db/schema";
-import { ButtonLink, EmptyState, Tag, TopBar, cx } from "@/components/ui";
+import { ButtonLink, ClientMark, EmptyState, TopBar } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Partners & clients" };
+export const metadata: Metadata = { title: "Clients" };
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ deleted?: string; ads?: string }> }) {
   await requireTeam();
@@ -22,7 +23,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <TopBar title="Partners & clients" sub="White-label partners with their clients, and the clients we work with directly">
+      <TopBar title="Clients">
         <ButtonLink href="/partners/new">Add partner</ButtonLink>
         <ButtonLink href="/clients/new" variant="primary">
           Add client
@@ -30,80 +31,59 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       </TopBar>
       <div className="content">
         {sp.deleted && (
-          <div className="box mb-4 text-[12.5px]">
-            Deleted <b className="font-medium">{sp.deleted}</b>
+          <div className="flash">
+            Deleted {sp.deleted}
             {Number(sp.ads) > 0 ? ` and its ${sp.ads} ad${sp.ads === "1" ? "" : "s"}` : ""}.
           </div>
         )}
         {active.length === 0 && partners.length === 0 ? (
-          <EmptyState title="No clients yet.">Add the businesses we make ads for, white label or direct.</EmptyState>
+          <EmptyState title="No clients yet">Add the businesses you make ads for.</EmptyState>
         ) : (
           groups.map((g) => (
-          <section key={g.partner?.id ?? "direct"} className="mb-8">
-            {headed && (
-              <div className="section-title !mt-0">
-                <h2>
-                  {g.partner ? (
-                    <Link href={`/partners/${g.partner.id}`} className="hover:text-blue-text">
-                      {g.partner.name}
-                    </Link>
-                  ) : (
-                    "Direct"
+            <section key={g.partner?.id ?? "direct"} className="mb-9">
+              {headed && (
+                <div className="section-title !mt-0">
+                  <h2>{g.partner ? `${g.partner.name}'s clients` : "Direct clients"}</h2>
+                  {g.partner && !g.partner.active && <span>switched off</span>}
+                  <div className="spacer" />
+                  {g.partner && (
+                    <ButtonLink href={`/partners/${g.partner.id}`} sm variant="ghost">
+                      Manage {g.partner.name}
+                    </ButtonLink>
                   )}
-                  <span className="dim ml-2 text-[12px] font-normal">
-                    {g.partner ? "Partner · white label" : "Our own clients"} · {g.clients.length} client{g.clients.length === 1 ? "" : "s"}
-                    {g.partner && !g.partner.active && " · paused"}
-                  </span>
-                </h2>
-                {g.partner && (
-                  <span className="flex gap-3 text-[12px]">
-                    <Link href={`/clients/new?partner=${g.partner.id}`} className="link">
-                      Add client
-                    </Link>
-                    <Link href={`/partners/${g.partner.id}`} className="link">
-                      Google email & details
-                    </Link>
-                  </span>
+                </div>
+              )}
+              <div className="list">
+                {g.clients.length === 0 && (
+                  <div className="li dim">
+                    <span className="li-main">No clients yet.</span>
+                    <ButtonLink href={`/clients/new?partner=${g.partner?.id}`} sm>
+                      Add one
+                    </ButtonLink>
+                  </div>
                 )}
-              </div>
-            )}
-            {g.clients.length === 0 && <div className="dim mb-2 text-[12.5px]">No clients for {g.partner?.name} yet.</div>}
-          <div className="campaigns">
-            {g.clients.map((c) => {
-              const mine = campaigns.filter((p) => p.clientId === c.id);
-              const week = stats.clients.find((s) => s.client.id === c.id);
-              const done = week?.delivered ?? 0;
-              const pct = c.weeklyQuota ? Math.min(100, (done / c.weeklyQuota) * 100) : 0;
-              const toReview = mine.reduce((a, p) => a + p.counts.review, 0);
-              return (
-                <Link key={c.id} href={`/clients/${c.id}`} className="ccard">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="ccard-title">{c.name}</div>
-                      <div className="ccard-meta">{[c.businessName !== c.name && c.businessName, c.location].filter(Boolean).join(" · ") || "–"}</div>
-                    </div>
-                    <Tag>{c.code}</Tag>
-                  </div>
-                  <div className="ccard-meta mt-3">
-                    {mine.length} campaign{mine.length === 1 ? "" : "s"}
-                    {toReview > 0 && <span className="text-amber"> · {toReview} to review</span>}
-                  </div>
-                  <div className="mt-auto pt-3">
-                    <div className="flex items-center gap-3 text-[12px]">
-                      <div className={cx("quota flex-1", c.weeklyQuota > 0 && done >= c.weeklyQuota && "full")}>
-                        <i style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="num text-text">
-                        {done}/{c.weeklyQuota}
+                {g.clients.map((c) => {
+                  const mine = campaigns.filter((p) => p.clientId === c.id);
+                  const week = stats.clients.find((s) => s.client.id === c.id);
+                  return (
+                    <Link key={c.id} href={`/clients/${c.id}`} className="li">
+                      <ClientMark client={c} size={40} />
+                      <span className="li-main">
+                        <span className="li-title">{c.name}</span>
+                        <span className="li-sub">
+                          {mine.length} campaign{mine.length === 1 ? "" : "s"}
+                          {c.weeklyQuota > 0 && ` · ${week?.delivered ?? 0} of ${c.weeklyQuota} approved this week`}
+                        </span>
                       </span>
-                      <span className="dim">this week</span>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-          </section>
+                      <span className="li-acts">
+                        {!!week?.inReview && <span className="badge t-amber">{week.inReview} to review</span>}
+                        <ChevronRight size={18} className="text-text-4" />
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
           ))
         )}
         {archived.length > 0 && (

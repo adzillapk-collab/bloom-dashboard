@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Play, Sparkles, Star } from "lucide-react";
+import { PenLine, Play, Plus, Sparkles, Star, Video } from "lucide-react";
 import type { Member, Project } from "@/db/schema";
 import type { CreativeRow } from "@/lib/queries";
 import { planVariation, setWinner } from "@/app/actions";
@@ -10,9 +10,9 @@ import { copyText } from "@/lib/copy";
 import { variationPrompt } from "@/lib/details";
 import { driveThumbnailUrl } from "@/lib/drive";
 import { can } from "@/lib/format";
-import { ActionButton, SubmitButton, useToast } from "./client";
-import { ImportDriveButton } from "./import-drive";
-import { Button, Field, Input, Select, StatusBadge, Tag, Textarea, cx } from "./ui";
+import { ActionButton, Menu, MenuButton, SubmitButton, useToast } from "./client";
+import { useImportDrive } from "./import-drive";
+import { Button, Field, Input, Select, StatusBadge, Textarea, cx } from "./ui";
 
 type Naming = { format: string[]; angle: string[]; hook: string[] };
 type Campaign = Pick<Project, "id" | "name">;
@@ -26,35 +26,36 @@ export function Variations({ c, family, naming, team, campaigns }: { c: Creative
   const [mode, setMode] = useState<Mode>(null);
   const original = family.find((f) => !f.parentId) ?? c;
   const count = family.length - 1;
-  const toggle = (m: Mode) => setMode((x) => (x === m ? null : m));
+  const addVideos = useImportDrive();
+  const videoOpts = { clientId: c.clientId, projectId: original.projectId ?? undefined, variationOf: { id: original.id, code: original.code, title: original.title } };
   return (
-    <section className="panel mt-3" id="variations">
-      <div className="panel-head flex-wrap gap-y-2 !py-2.5">
-        <h2>Variations</h2>
-        <span className="sub">{count === 0 ? "None yet" : `${count} of ${original.code}`}</span>
-        <div className="spacer" />
-        <Button sm onClick={() => toggle("prompt")} aria-expanded={mode === "prompt"}>
-          <Sparkles size={13} /> Claude prompt
-        </Button>
-        <Button sm onClick={() => toggle("plan")} aria-expanded={mode === "plan"}>
-          Brief an editor
-        </Button>
-        <ImportDriveButton
-          sm
-          primary
-          label="Add finished videos"
-          opts={{ clientId: c.clientId, projectId: original.projectId ?? undefined, variationOf: { id: original.id, code: original.code, title: original.title } }}
-        />
+    <div id="variations">
+      {c.winner && <WinnerNote key={c.winnerNote} id={c.id} note={c.winnerNote} />}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="dim min-w-[200px] flex-1 text-[13px]">{count === 0 ? "Doing well? Make more like it, changing one thing at a time." : "The original and everything made from it."}</span>
+        <Menu
+          up
+          trigger={
+            <>
+              <Plus size={15} /> Make variations
+            </>
+          }
+        >
+          <MenuButton icon={<Video size={17} />} hint="From a Google Drive link" onClick={() => addVideos(videoOpts)}>
+            Add finished videos
+          </MenuButton>
+          <MenuButton icon={<Sparkles size={17} />} hint="Knows this ad and what was tried" onClick={() => setMode("prompt")}>
+            Get a Claude prompt
+          </MenuButton>
+          <MenuButton icon={<PenLine size={17} />} hint="Goes on their to-do list" onClick={() => setMode("plan")}>
+            Brief an editor
+          </MenuButton>
+        </Menu>
       </div>
-      <div className="panel-body">
-        {mode === "prompt" && <PromptBuilder original={original} family={family} naming={naming} />}
+      <div>
+        {mode === "prompt" && <PromptBuilder original={original} family={family} naming={naming} onClose={() => setMode(null)} />}
         {mode === "plan" && <PlanForm original={original} naming={naming} team={team} campaigns={campaigns} onCancel={() => setMode(null)} />}
-        {count === 0 ? (
-          <p className="dim text-[12.5px]">
-            Is this one doing well? Make variations of it: same ad, one thing changed. They all stay together here, so in a few months you can see
-            what was tried and add more.
-          </p>
-        ) : (
+        {count > 0 && (
           <div className="family">
             {family.map((f) => (
               <Link key={f.id} href={`/creatives/${f.id}`} className={cx("fam", f.id === c.id && "cur")} aria-current={f.id === c.id || undefined}>
@@ -67,8 +68,8 @@ export function Variations({ c, family, naming, team, campaigns }: { c: Creative
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <Tag>{f.code}</Tag>
+                  <span className="dim flex items-center gap-1.5 text-[13px]">
+                    {f.code}
                     {f.winner && <Star size={12} fill="currentColor" className="shrink-0 text-amber" aria-label="Winner" />}
                   </span>
                   <span className="fam-note">{f.parentId ? f.variantNote || f.title : "Original"}</span>
@@ -79,11 +80,11 @@ export function Variations({ c, family, naming, team, campaigns }: { c: Creative
           </div>
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
-function PromptBuilder({ original, family, naming }: { original: CreativeRow; family: CreativeRow[]; naming: Naming }) {
+function PromptBuilder({ original, family, naming, onClose }: { original: CreativeRow; family: CreativeRow[]; naming: Naming; onClose: () => void }) {
   const toast = useToast();
   const [count, setCount] = useState("5");
   const [test, setTest] = useState("");
@@ -104,15 +105,7 @@ function PromptBuilder({ original, family, naming }: { original: CreativeRow; fa
   }
   return (
     <div className="box fields mb-4">
-      <div className="hint !mt-0">
-        The prompt carries the original&apos;s hook, script and why it works, plus every variation already tried, so Claude doesn&apos;t repeat them.
-      </div>
-      {thin && (
-        <div className="text-[12px] text-amber">
-          We don&apos;t have this ad&apos;s script or description yet, so Claude will ask for it. Fill in &ldquo;What&apos;s in this ad&rdquo; below for a
-          better prompt.
-        </div>
-      )}
+      {thin && <div className="text-[13px] text-amber">Fill in &ldquo;What&apos;s in it&rdquo; first for a better prompt. Without it, Claude will ask what this ad says.</div>}
       <div className="flex flex-wrap items-end gap-3">
         <Field label="How many" htmlFor="vp-count">
           <Input id="vp-count" type="number" min={1} max={30} value={count} onChange={(e) => setCount(e.target.value)} className="!w-20" />
@@ -122,6 +115,9 @@ function PromptBuilder({ original, family, naming }: { original: CreativeRow; fa
         </Field>
         <Button variant="primary" onClick={copy}>
           Copy prompt
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Close
         </Button>
       </div>
     </div>
@@ -134,7 +130,6 @@ function PlanForm({ original, naming, team, campaigns, onCancel }: { original: C
   const options = (list: string[], current: string) => [...new Set([current, ...list].filter(Boolean))];
   return (
     <form action={action} className="box fields mb-4">
-      <div className="hint !mt-0">It lands in To do on the board, linked to the original so the editor can watch it first.</div>
       <Field label="What should be different?" htmlFor="v-note">
         <Input id="v-note" name="variantNote" placeholder="New hook: start on the finished house" autoFocus required />
       </Field>
@@ -196,28 +191,26 @@ function PlanForm({ original, naming, team, campaigns, onCancel }: { original: C
   );
 }
 
-/** Star for the best ads, with the reason: it's what the variations prompt builds on. */
-export function WinnerBar({ c }: { c: Pick<CreativeRow, "id" | "winner" | "winnerNote"> }) {
-  const [note, setNote] = useState(c.winnerNote);
-  if (!c.winner) {
-    return (
-      <ActionButton action={() => setWinner(c.id, true)} success="Marked as a winner. Say why it works, up here." title="One of your best ads: find it under All ads, Winners">
-        <Star size={13} /> Winner
-      </ActionButton>
-    );
-  }
+/** Star for the best ads. They collect under All ads, Winners. */
+export function WinnerButton({ id, winner }: { id: number; winner: boolean }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Star size={14} fill="currentColor" className="shrink-0 text-amber" />
-      <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why does it work? e.g. $11 leads" aria-label="Why it works" className="!w-56" />
-      {note.trim() !== c.winnerNote && (
-        <ActionButton sm variant="primary" action={() => setWinner(c.id, true, note)} success="Saved">
+    <ActionButton action={() => setWinner(id, !winner)} success={winner ? "Star removed" : "Starred. Say why it works, under Variations."} title="Your best ads, kept under All ads, Winners">
+      <Star size={15} fill={winner ? "currentColor" : "none"} className={cx(winner && "text-amber")} /> {winner ? "Winner" : "Star"}
+    </ActionButton>
+  );
+}
+
+/** Why it works: what the Claude prompt builds on. */
+function WinnerNote({ id, note: saved }: { id: number; note: string }) {
+  const [note, setNote] = useState(saved);
+  return (
+    <div className="mb-4 flex items-center gap-2">
+      <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why does it work? e.g. $11 leads, shows the finished house first" aria-label="Why it works" />
+      {note.trim() !== saved && (
+        <ActionButton variant="primary" action={() => setWinner(id, true, note)} success="Saved">
           Save
         </ActionButton>
       )}
-      <ActionButton sm variant="ghost" action={() => setWinner(c.id, false)} success="Star removed">
-        Remove star
-      </ActionButton>
-    </span>
+    </div>
   );
 }

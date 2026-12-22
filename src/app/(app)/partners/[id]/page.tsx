@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { db } from "@/db";
 import { members, toPerson } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getClients, getProjects } from "@/lib/queries";
 import { requireTeam } from "@/lib/access";
-import { ButtonLink, EmptyState, Tag, TopBar } from "@/components/ui";
+import { ButtonLink, ClientMark, EmptyState, TopBar } from "@/components/ui";
 import { PartnerAccount } from "@/components/accounts";
 
 type Params = { params: Promise<{ id: string }> };
@@ -40,37 +40,34 @@ export default async function PartnerPage({ params }: Params) {
           </ButtonLink>
         }
         title={p.name}
-        sub={`White-label partner · ${theirs.length} client${theirs.length === 1 ? "" : "s"}`}
+        sub={`White-label partner`}
       >
         <ButtonLink href={`/clients/new?partner=${p.id}`} variant="primary">
-          <Plus size={14} /> Add client for {p.name}
+          <Plus size={14} /> Add client
         </ButtonLink>
       </TopBar>
       <div className="content">
         <div className="section-title !mt-0">
           <h2>Clients</h2>
-          <span>{p.name} comments on these and approves them.</span>
+          <span>{p.name} reviews and approves their ads.</span>
         </div>
         {theirs.length === 0 ? (
           <EmptyState title={`No clients for ${p.name} yet.`}>Add the businesses {p.name} brings us.</EmptyState>
         ) : (
-          <div className="campaigns">
+          <div className="list">
             {theirs.map((c) => {
-              const mine = campaigns.filter((x) => x.clientId === c.id);
-              const toReview = mine.reduce((a, x) => a + x.counts.review, 0);
+              const toReview = campaigns.filter((x) => x.clientId === c.id).reduce((a, x) => a + x.counts.review, 0);
               return (
-                <Link key={c.id} href={`/clients/${c.id}`} className="ccard">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="ccard-title">{c.name}</div>
-                      <div className="ccard-meta">{c.businessName || "–"}</div>
-                    </div>
-                    <Tag>{c.code}</Tag>
-                  </div>
-                  <div className="ccard-meta mt-3">
-                    {mine.length} campaign{mine.length === 1 ? "" : "s"}
-                    {toReview > 0 && <span className="text-amber"> · {toReview} to review</span>}
-                  </div>
+                <Link key={c.id} href={`/clients/${c.id}`} className="li">
+                  <ClientMark client={c} size={40} />
+                  <span className="li-main">
+                    <span className="li-title">{c.name}</span>
+                    <span className="li-sub">{c.businessName}</span>
+                  </span>
+                  <span className="li-acts">
+                    {toReview > 0 && <span className="badge t-amber">{toReview} to review</span>}
+                    <ChevronRight size={18} className="text-text-4" />
+                  </span>
                 </Link>
               );
             })}

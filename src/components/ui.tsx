@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import type { Member, Status } from "@/db/schema";
+import { driveThumbnailUrl } from "@/lib/drive";
 import { formatDue, initials, statusLabel, statusTone, timeAgo, type Tone } from "@/lib/format";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
@@ -141,21 +142,44 @@ export function Due({ due }: { due: string | null }) {
   return <span className={cx("due", d.overdue && "late", d.soon && "soon")}>{d.label}</span>;
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="emptystate">
       <b>{title}</b>
       {children}
+      {actions && <div className="acts">{actions}</div>}
     </div>
+  );
+}
+
+const MARKS = ["#2a8f7c", "#e8667a", "#6b57d6", "#d9812f", "#2f7fd6", "#4d9a4a", "#b3549f", "#5a6b86"];
+
+/** A client's square, always the same colour. */
+export function ClientMark({ client, size = 22 }: { client: { id: number; name: string }; size?: number }) {
+  return (
+    <span className="mark" aria-hidden style={{ width: size, height: size, fontSize: size * 0.48, background: MARKS[client.id % MARKS.length] }}>
+      {client.name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
+}
+
+/** A small still of a video. */
+export function Thumb({ fileId, className }: { fileId: string; className?: string }) {
+  return (
+    <span className={cx("thumb-sm", className)}>
+      {fileId && !fileId.startsWith("DEMO") && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={driveThumbnailUrl(fileId, 200)} alt="" decoding="async" referrerPolicy="no-referrer" />
+      )}
+    </span>
   );
 }
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <svg className="logo" style={{ width: size, height: size }} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="7" fill="#146ef5" />
-      <rect x="6" y="9" width="14" height="14" rx="2.5" fill="#0b1220" opacity=".35" />
-      <path d="M13 10.5v11l9.5-5.5z" fill="#fff" />
+      <rect width="32" height="32" rx="9" fill="#1b1b1f" />
+      <path d="M12.5 10.2v11.6c0 .8.9 1.3 1.6.9l9-5.8c.6-.4.6-1.4 0-1.8l-9-5.8c-.7-.4-1.6.1-1.6.9z" fill="#fff" />
     </svg>
   );
 }

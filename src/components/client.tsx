@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { copyText } from "@/lib/copy";
 import { createPortal, useFormStatus } from "react-dom";
-import { Check, ChevronDown, Copy, X } from "lucide-react";
+import Link from "next/link";
+import { Check, Copy, X } from "lucide-react";
 import { Button, cx, type ButtonVariant } from "./ui";
 import type { ActionState } from "@/app/actions";
 
@@ -148,32 +149,157 @@ export function useActionFeedback(state: ActionState, success?: string, onOk?: (
 
 // ---------------------------------------------------------------- layout pieces
 
-/** Collapsible section, same pattern as the DM Bot post drawer. */
-export function Section({
-  title,
-  aside,
-  asideTone,
-  defaultOpen = true,
+const MenuCtx = createContext<() => void>(() => {});
+
+/** A button that opens a short list. Closes on a choice, Escape, or a click elsewhere. */
+export function Menu({
+  trigger,
+  label,
+  className = "btn",
+  side,
+  up,
+  block,
   children,
-  id,
 }: {
-  title: ReactNode;
-  aside?: ReactNode;
-  asideTone?: "ok" | "warn";
-  defaultOpen?: boolean;
+  trigger: ReactNode;
+  label?: string;
+  className?: string;
+  side?: "left";
+  up?: boolean;
+  block?: boolean;
   children: ReactNode;
-  id?: string;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
   return (
-    <div className={cx("sec", !open && "closed")} id={id}>
-      <button type="button" className="sec-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <ChevronDown size={14} className="chev" />
-        {title}
-        {aside !== undefined && <span className={cx("aside", asideTone)}>{aside}</span>}
+    <div className={cx("menu", block && "block")} ref={ref}>
+      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+        {trigger}
       </button>
-      <div className="sec-body">{children}</div>
+      {open && (
+        <div className={cx("menu-pop", side === "left" && "left", up && "up")} role="menu">
+          <MenuCtx.Provider value={close}>{children}</MenuCtx.Provider>
+        </div>
+      )}
     </div>
+  );
+}
+
+const itemBody = (icon: ReactNode, children: ReactNode, hint?: ReactNode) => (
+  <>
+    {icon}
+    <span className="min-w-0">
+      {children}
+      {hint && <small>{hint}</small>}
+    </span>
+  </>
+);
+
+type ItemProps = { icon?: ReactNode; hint?: ReactNode; children: ReactNode };
+
+export function MenuButton({ icon, hint, children, onClick, danger }: ItemProps & { onClick: () => void; danger?: boolean }) {
+  const close = useContext(MenuCtx);
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={cx("mi", danger && "red")}
+      onClick={() => {
+        close();
+        onClick();
+      }}
+    >
+      {itemBody(icon, children, hint)}
+    </button>
+  );
+}
+
+/** A page of ours, or (starting with http) another site in a new tab. */
+export function MenuLink({ icon, hint, children, href }: ItemProps & { href: string }) {
+  const close = useContext(MenuCtx);
+  const props = { role: "menuitem", className: "mi", onClick: close };
+  return href.startsWith("http") ? (
+    <a {...props} href={href} target="_blank" rel="noreferrer">
+      {itemBody(icon, children, hint)}
+    </a>
+  ) : (
+    <Link {...props} href={href}>
+      {itemBody(icon, children, hint)}
+    </Link>
+  );
+}
+
+export function MenuCopy({ icon, hint, children, text, done }: ItemProps & { text: string; done: string }) {
+  const toast = useToast();
+  return (
+    <MenuButton icon={icon ?? <Copy size={16} />} hint={hint} onClick={() => void copyText(text).then(() => toast(done))}>
+      {children}
+    </MenuButton>
+  );
+}
+
+/** Runs a server action. With confirm, it asks in place first. */
+export function MenuAction({ icon, hint, children, action, success, confirm, danger }: ItemProps & { action: () => Promise<ActionState | void>; success?: string; confirm?: string; danger?: boolean }) {
+  const close = useContext(MenuCtx);
+  const toast = useToast();
+  const [armed, setArmed] = useState(false);
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={cx("mi", (danger || armed) && "red")}
+      disabled={pending}
+      onClick={() => {
+        if (confirm && !armed) return setArmed(true);
+        start(async () => {
+          const res = await action();
+          if (res?.error) toast(res.error, "err");
+          else if (res?.notice || success) toast((res?.notice || success)!);
+          close();
+        });
+      }}
+    >
+      {itemBody(icon, pending ? "Working…" : armed ? confirm : children, armed ? "Click again to confirm" : hint)}
+    </button>
+  );
+}
+
+export const MenuLine = () => <div className="mi-line" />;
+
+/** Tabs inside one panel, for things you look at now and then. */
+export function Tabs({ tabs, initial }: { tabs: { key: string; label: ReactNode; body: ReactNode }[]; initial?: string }) {
+  const [on, setOn] = useState(initial ?? tabs[0]?.key);
+  return (
+    <>
+      <div className="panel-head">
+        <div className="seg" role="tablist">
+          {tabs.map((t) => (
+            <button key={t.key} type="button" role="tab" aria-selected={on === t.key} className={cx(on === t.key && "on")} onClick={() => setOn(t.key)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* All stay mounted, so nothing typed is lost when switching. */}
+      {tabs.map((t) => (
+        <div key={t.key} role="tabpanel" className="panel-body" hidden={on !== t.key}>
+          {t.body}
+        </div>
+      ))}
+    </>
   );
 }
 

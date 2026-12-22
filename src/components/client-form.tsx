@@ -71,7 +71,7 @@ export function ClientForm({ client, partners, partnerId }: { client?: Client; p
                 </Select>
               </Field>
             ) : (
-              <div className="dim text-[12px]">
+              <div className="dim text-[13px]">
                 No partners yet.{" "}
                 <Link href="/partners/new" className="link">
                   Add a partner
@@ -108,7 +108,7 @@ export function ClientForm({ client, partners, partnerId }: { client?: Client; p
             <Field label="Services" htmlFor="c-services" hint="One per line. Shown when creating a brief.">
               <Textarea id="c-services" name="services" rows={3} defaultValue={client?.services.join("\n")} />
             </Field>
-            <Field label="Videos per week" htmlFor="c-quota" hint="The weekly target on the Board.">
+            <Field label="Videos per week" htmlFor="c-quota" hint="The weekly target.">
               <Input id="c-quota" name="weeklyQuota" type="number" min={0} defaultValue={client?.weeklyQuota ?? 10} />
             </Field>
           </div>

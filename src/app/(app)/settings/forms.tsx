@@ -1,12 +1,12 @@
 "use client";
 
 import { useActionState, useRef, useState, useTransition } from "react";
-import { X } from "lucide-react";
+import { Ellipsis, Trash2, UserX, X } from "lucide-react";
 import { addMember, addNamingOption, deleteMember, deleteNamingOption, setMemberActive, updateMember, type ActionState } from "@/app/actions";
 import type { Person, NamingKind } from "@/db/schema";
 import { ROLES, isTeamRole, roleLabel } from "@/lib/format";
 import { toToken } from "@/lib/naming";
-import { ActionButton, useActionFeedback, useToast } from "@/components/client";
+import { Menu, MenuAction, useActionFeedback, useToast } from "@/components/client";
 import { Avatar, Button, Input, Select, cx } from "@/components/ui";
 
 /** Only an admin edits people; everyone else sees who's on the team. */
@@ -25,7 +25,7 @@ export function MemberRow({ member: m, canManage, isMe }: { member: Person; canM
   }
   return (
     <form
-      className={cx("list-row flex-wrap", !m.active && "opacity-50")}
+      className={cx("list-row", !m.active && "opacity-50")}
       onChange={() => setDirty(true)}
       onSubmit={(e) => {
         e.preventDefault();
@@ -40,7 +40,7 @@ export function MemberRow({ member: m, canManage, isMe }: { member: Person; canM
     >
       <Avatar member={m} size={26} />
       <Input name="name" defaultValue={m.name} aria-label="Name" className="!w-36" />
-      <Input name="email" type="email" multiple defaultValue={m.email} placeholder="Google email, needed to sign in" title="More than one? Separate them with commas." aria-label={`${m.name}'s Google email`} autoComplete="off" className="!w-96 max-w-full" />
+      <Input name="email" type="email" multiple defaultValue={m.email} placeholder="Google email, needed to sign in" title="More than one? Separate them with commas." aria-label={`${m.name}'s Google email`} autoComplete="off" className="!w-auto min-w-[220px] flex-1" />
       <Select name="role" defaultValue={m.role} aria-label="Role" className="!w-32">
         {ROLES.filter((r) => isTeamRole(r.key)).map((r) => (
           <option key={r.key} value={r.key}>
@@ -48,29 +48,28 @@ export function MemberRow({ member: m, canManage, isMe }: { member: Person; canM
           </option>
         ))}
       </Select>
-      <input type="color" name="color" defaultValue={m.color} aria-label="Colour" className="h-[30px] w-9 cursor-pointer rounded border border-line-2 bg-field p-0.5" />
+      <input type="color" name="color" defaultValue={m.color} aria-label="Colour" className="h-9 w-10 cursor-pointer rounded-[10px] border border-line-2 bg-field p-0.5" />
       {dirty && (
         <Button type="submit" sm variant="primary" disabled={pending}>
           {pending ? "Saving…" : "Save"}
         </Button>
       )}
-      <div className="spacer" />
-      {!isMe && (
-        <>
-          <ActionButton sm variant="ghost" action={setMemberActive.bind(null, m.id, !m.active)} success={m.active ? `${m.name} deactivated` : `${m.name} reactivated`}>
-            {m.active ? "Deactivate" : "Reactivate"}
-          </ActionButton>
-          <ActionButton
-            sm
-            variant="ghost"
-            confirm="Sure? Delete"
-            title="Remove this person. Their ads and notes stay, without their name. Deactivate keeps them instead."
-            success={`${m.name} deleted`}
-            action={deleteMember.bind(null, m.id)}
+      {isMe ? (
+        <span className="w-9" />
+      ) : (
+        <Menu trigger={<Ellipsis size={18} />} label={`More for ${m.name}`} className="btn icon ghost">
+          <MenuAction
+            icon={<UserX size={17} />}
+            hint={m.active ? "They can't sign in, everything stays" : undefined}
+            action={setMemberActive.bind(null, m.id, !m.active)}
+            success={m.active ? `${m.name} deactivated` : `${m.name} reactivated`}
           >
+            {m.active ? "Deactivate" : "Reactivate"}
+          </MenuAction>
+          <MenuAction danger icon={<Trash2 size={17} />} confirm={`Delete ${m.name}?`} hint="Their ads and notes stay, without their name" success={`${m.name} deleted`} action={deleteMember.bind(null, m.id)}>
             Delete
-          </ActionButton>
-        </>
+          </MenuAction>
+        </Menu>
       )}
     </form>
   );
@@ -90,8 +89,8 @@ export function AddMemberForm() {
           </option>
         ))}
       </Select>
-      <Input name="email" type="email" multiple placeholder="Their Google email" aria-label="Their Google email" autoComplete="off" className="!w-60" />
-      <input type="color" name="color" defaultValue="#0ea5e9" aria-label="Colour" className="h-[30px] w-9 cursor-pointer rounded border border-line-2 bg-field p-0.5" />
+      <Input name="email" type="email" multiple placeholder="Their Google email" aria-label="Their Google email" autoComplete="off" className="!w-auto min-w-[200px] flex-1" />
+      <input type="color" name="color" defaultValue="#0ea5e9" aria-label="Colour" className="h-9 w-10 cursor-pointer rounded-[10px] border border-line-2 bg-field p-0.5" />
       <Button type="submit">Add</Button>
       {error && <span className="err">{error}</span>}
     </form>
@@ -108,16 +107,15 @@ export function NamingGroup({ kind, title, rows }: { kind: NamingKind; title: st
       <div className="lbl">{title}</div>
       <div className="chips">
         {rows.map((r) => (
-          <span key={r.id} className="chip">
+          <span key={r.id} className="chip" title={`In the ad name: ${toToken(r.value)}`}>
             {r.value}
-            {toToken(r.value) !== r.value && <span className="tok">{toToken(r.value)}</span>}
             <button type="button" disabled={pending} onClick={() => start(() => deleteNamingOption(r.id))} aria-label={`Remove ${r.value}`} title="Remove">
               <X size={12} />
             </button>
           </span>
         ))}
         <form ref={ref} action={action} className="inline-flex">
-          <Input name="value" placeholder={`Add ${title.toLowerCase().slice(0, -1)}…`} className="!h-[26px] !w-36 text-[12px]" aria-label={`New ${kind}`} />
+          <Input name="value" placeholder={`Add ${title.toLowerCase().slice(0, -1)}…`} className="!h-[32px] !w-36 !rounded-full text-[13px]" aria-label={`New ${kind}`} />
         </form>
       </div>
       {error && <div className="err mt-1.5">{error}</div>}

@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { quickSearch, type QuickHit } from "@/app/actions";
 import { driveThumbnailUrl } from "@/lib/drive";
 import { statusLabel, statusTone } from "@/lib/format";
-import { Tag, cx } from "./ui";
+import { cx } from "./ui";
 
 /** Search every ad as you type. Enter opens the highlighted ad, or all results. "/" or Ctrl+K jumps here. */
 export function SearchBox() {
@@ -66,7 +66,7 @@ export function SearchBox() {
 
   return (
     <div className="search" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-      <Search size={14} className="search-ic" />
+      <Search size={16} className="search-ic" />
       <input
         ref={input}
         value={q}
@@ -98,7 +98,7 @@ export function SearchBox() {
       {open && q.trim() && (
         <div className="search-pop" role="listbox">
           {hits.length === 0 ? (
-            <div className="dim px-3 py-3 text-[12px]">{pending ? "Searching…" : "No ads match."}</div>
+            <div className="dim px-3 py-3 text-[13px]">{pending ? "Searching…" : "No ads match."}</div>
           ) : (
             hits.map((h, i) => (
               <button
@@ -117,17 +117,14 @@ export function SearchBox() {
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <Tag className="shrink-0">{h.code}</Tag>
-                    <span className="truncate text-text">{h.title}</span>
-                  </span>
-                  <span className="dim block truncate text-[11px]">
+                  <span className="block truncate font-medium">{h.title}</span>
+                  <span className="dim block truncate text-[13px]">
                     {h.snippet ? (
                       <>
                         {h.snippet.field}: {h.snippet.text}
                       </>
                     ) : (
-                      [h.client, h.campaign].filter(Boolean).join(" · ")
+                      [h.client, h.code].filter(Boolean).join(" · ")
                     )}
                   </span>
                 </span>

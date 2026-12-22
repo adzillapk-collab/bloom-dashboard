@@ -7,15 +7,27 @@ Everything is organised **Client → Campaign → Ads**, and each ad keeps its v
 - **Variations**: made months later, they still sit with the original (`JOHN-0042`, `JOHN-0042-B`, `JOHN-0042-C`). Each ad has a Claude prompt that knows its script, why it works and what was already tried.
 - **Winners**: star the best live ads and note why they work.
 - **All ads**: search everything by code, client, hook or what's in the video.
-- **Board**: this week's numbers against each client's quota, then every ad by stage.
-- **Feedback**: every note and approval on one page. A note from whoever approves an ad sends it back.
+- **Home**: what needs you now, then every campaign.
+- **Review**: ads to watch and approve, ads being changed, and every note and approval on one page. A note from whoever approves an ad sends it back.
+- **Launch**: approved ads with their final names, and what's live.
+- **Board**: all ads by stage (All ads, then Board).
+- **New**: add videos, start a campaign, plan an ad, or copy the Claude prompt.
 - **Ad names** generated automatically: `JOHN-0042_9x16_BeforeAfter_ColorReveal_V2`
 
 Stack: Next.js 16 (React) · Tailwind 4 · Drizzle ORM · Neon Postgres · deploys to Vercel.
 
+## Two versions
+
+Each design is saved under its own name (a git branch). They share the same data.
+
+- `v2-light`: the light, simpler design
+- `v1-dark`: the dark design before it
+
+Switch with `git switch v1-dark` or `git switch v2-light`, then restart the tool. Commit any changes first.
+
 ## Who gets in, and how
 
-Everyone signs in with **Google**, and only if an admin has added their email. Clients don't sign in: send them the video links (**Copy Drive link** on an ad; **Copy campaign link** for the whole folder or **Copy video links** on a campaign).
+Everyone signs in with **Google**, and only if an admin has added their email. Clients don't sign in: send them the video links (**Copy Drive link** on an ad; **Share** on a campaign, for the whole folder or one link per video).
 
 | Role | Can |
 | --- | --- |

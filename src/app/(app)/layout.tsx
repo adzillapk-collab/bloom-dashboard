@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { SearchBox } from "@/components/search-box";
-import { logout } from "@/app/actions";
 import { requireMember } from "@/lib/session";
 import { getClientTree, getClients, getMembers, getNamingOptions, getNavCounts, getProjects, getTeam, groupByPartner } from "@/lib/queries";
-import { can, isTeamRole, roleLabel } from "@/lib/format";
+import { can, isTeamRole } from "@/lib/format";
 import { visibleClientIds } from "@/lib/access";
-import { Avatar, Logo } from "@/components/ui";
-import { ClientTree, SideNav, type NavItem } from "@/components/sidebar";
+import { Logo } from "@/components/ui";
+import { ClientTree, NewMenu, SideNav, UserMenu, type NavItem } from "@/components/sidebar";
 import { ToastProvider } from "@/components/client";
 import { NewCreativeProvider } from "@/components/new-creative";
-import { CopyPromptButton, ImportDriveProvider } from "@/components/import-drive";
-import { NewCampaignButton, NewCampaignProvider } from "@/components/new-campaign";
+import { ImportDriveProvider } from "@/components/import-drive";
+import { NewCampaignProvider } from "@/components/new-campaign";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireMember();
@@ -31,29 +30,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tree = visible ? fullTree.filter((c) => visible.includes(c.id)) : fullTree;
   // Plain campaign records for the drawers (the stats aren't needed there).
   const campaignsForForms = campaignList.map(({ client: _c, total: _t, counts: _n, lastActivity: _l, ...p }) => p);
-  const { inReview, ready, myEdits } = counts;
+  const { inReview, ready } = counts;
 
   // Counts in blue are the ones waiting on you.
   const items: NavItem[] = isTeam
     ? [
-        {
-          href: "/",
-          label: "Board",
-          icon: "Columns3",
-          count: can.edit(me.role) ? myEdits : undefined,
-          mine: can.edit(me.role) && myEdits > 0,
-          match: ["/"],
-        },
-        { href: "/review", label: "Review", icon: "Eye", count: inReview, mine: me.role === "admin" && inReview > 0 },
-        { href: "/feedback", label: "Feedback", icon: "MessageSquare" },
-        { href: "/search", label: "All ads", icon: "Search" },
-        { href: "/launch", label: "Launch", icon: "Rocket", count: ready, mine: me.role === "media_buyer" && ready > 0 },
-        { href: "/clients", label: "Partners & clients", icon: "Users", railOnly: true, match: ["/clients", "/campaigns", "/partners"] },
+        { href: "/", label: "Home", icon: "House", match: ["/"] },
+        { href: "/review", label: "Review", icon: "Eye", count: inReview, mine: me.role === "admin" && inReview > 0, match: ["/review", "/feedback"] },
+        { href: "/launch", label: "Launch", icon: "Rocket", count: ready, mine: can.launch(me.role) && ready > 0 },
+        { href: "/search", label: "All ads", icon: "LayoutGrid", match: ["/search", "/board"] },
+        { href: "/clients", label: "Clients", icon: "Users", railOnly: true, match: ["/clients", "/campaigns", "/partners"] },
       ]
     : [
-        { href: "/review", label: "To review", icon: "Eye", count: inReview, mine: inReview > 0 },
-        { href: "/feedback", label: "Feedback", icon: "MessageSquare" },
-        { href: "/search", label: "All ads", icon: "Search" },
+        { href: "/review", label: "Review", icon: "Eye", count: inReview, mine: inReview > 0, match: ["/review", "/feedback"] },
+        { href: "/search", label: "All ads", icon: "LayoutGrid" },
       ];
 
   return (
@@ -66,22 +56,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="app">
               <aside className="side">
                 <Link href={isTeam ? "/" : "/review"} className="brand">
-                  <Logo />
-                  <div className="min-w-0">
-                    <div className="brand-name">Creative Hub</div>
-                    <div className="brand-sub">{isTeam ? "White-label ad production" : "Video ad review"}</div>
-                  </div>
+                  <Logo size={28} />
+                  <span className="brand-name">Creative Hub</span>
                 </Link>
-                {isTeam && (
-                  <>
-                    <div className="side-new">
-                      <NewCampaignButton block variant="primary" />
-                    </div>
-                    <div className="side-new !-mt-1.5">
-                      <CopyPromptButton naming={{ angle: naming.angle, hook: naming.hook }} />
-                    </div>
-                  </>
-                )}
+                {isTeam && <NewMenu naming={{ angle: naming.angle, hook: naming.hook }} />}
                 <Suspense>
                   <SearchBox />
                 </Suspense>
@@ -90,21 +68,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   groups={groupByPartner(tree, people).map((g) => ({ partner: g.partner && { id: g.partner.id, name: g.partner.name }, clients: g.clients }))}
                   isTeam={isTeam}
                 />
-                <div className="side-foot">
-                  {isTeam && <SideNav items={[{ href: "/settings", label: "Settings", icon: "Settings" }]} />}
-                  <div className="me mt-3">
-                    <Avatar member={me} size={28} />
-                    <div className="min-w-0">
-                      <b>{me.name}</b>
-                      <span>{roleLabel(me.role)}</span>
-                    </div>
-                  </div>
-                  <div className="me-links">
-                    <form action={logout}>
-                      <button type="submit">Sign out</button>
-                    </form>
-                  </div>
-                </div>
+                <UserMenu me={me} isTeam={isTeam} />
               </aside>
               <div className="main">{children}</div>
             </div>

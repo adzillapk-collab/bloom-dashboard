@@ -23,7 +23,7 @@ export function NewCampaignProvider({ clients, children }: { clients: Client[]; 
   return (
     <Ctx.Provider value={openDrawer}>
       {children}
-      <Drawer open={open} onClose={() => setOpen(false)} title="New campaign" sub="Which client it's for, what's needed, and where the footage is.">
+      <Drawer open={open} onClose={() => setOpen(false)} title="New campaign" sub="A set of ads for one client.">
         {session > 0 && <CampaignForm key={session} clients={clients} initialClientId={clientId} onCancel={() => setOpen(false)} />}
       </Drawer>
     </Ctx.Provider>

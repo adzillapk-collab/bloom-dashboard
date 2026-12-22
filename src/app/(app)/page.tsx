@@ -1,172 +1,142 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { requireMember } from "@/lib/session";
-import { getClients, getMembers, getProject, getProjects, getWeeklyStats, listCreatives } from "@/lib/queries";
-import { can, shortDate, timeAgo } from "@/lib/format";
-import type { Status } from "@/db/schema";
-import { Select, TopBar, cx } from "@/components/ui";
-import { AutoSubmit } from "@/components/auto-submit";
-import { KCard } from "@/components/kcard";
+import { ChevronRight, CheckCircle2 } from "lucide-react";
+import { requireTeam } from "@/lib/access";
+import { getClients, getMembers, getProjects, getWeeklyStats, listCreatives, type CreativeRow } from "@/lib/queries";
+import { can, timeAgo } from "@/lib/format";
+import { EmptyState, Thumb, TopBar } from "@/components/ui";
+import { CampaignCard, coversOf } from "@/components/campaign-card";
 import { ImportDriveButton } from "@/components/import-drive";
+import { NewCampaignButton } from "@/components/new-campaign";
 
-type Search = { client?: string; project?: string; mine?: string; live?: string };
+/** Two questions: what needs me now, and where is everything? */
+export default async function HomePage() {
+  const me = await requireTeam();
+  const [rows, campaigns, stats, team, clients] = await Promise.all([listCreatives(), getProjects(), getWeeklyStats(), getMembers(), getClients()]);
+  const withStatus = (...s: CreativeRow["status"][]) => rows.filter((r) => s.includes(r.status));
+  const nameOf = (role: string) => team.find((m) => m.role === role)?.name ?? "someone";
 
-export default async function BoardPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const me = await requireMember();
-  const sp = await searchParams;
-  const clientId = Number(sp.client) || undefined;
-  // A campaign filter only applies if it belongs to the chosen client (switching client drops it).
-  const pickedProject = Number(sp.project) ? await getProject(Number(sp.project)) : null;
-  const projectId = pickedProject && (!clientId || pickedProject.clientId === clientId) ? pickedProject.id : undefined;
-  const mine = sp.mine === "1";
-  const showLive = sp.live === "1";
+  // The admin approves direct clients' ads; a partner approves their own.
+  const partnerIds = new Set(team.filter((m) => m.role === "reviewer").map((m) => m.id));
+  const forPartner = (c: CreativeRow) => !!c.client.partnerId && partnerIds.has(c.client.partnerId);
+  const review = withStatus("review").sort((a, b) => +(a.submittedAt ?? a.updatedAt) - +(b.submittedAt ?? b.updatedAt));
+  const myReview = me.role === "admin" ? review.filter((c) => !forPartner(c)) : [];
+  const waiting = review.filter((c) => !myReview.includes(c));
+  const changes = withStatus("revisions").filter((c) => me.role === "admin" || c.assigneeId === me.id);
+  const toMake = withStatus("brief", "editing").filter((c) => c.assigneeId === me.id);
+  const ready = withStatus("approved");
+  const s = (n: number) => (n === 1 ? "" : "s");
 
-  const [clientList, team, rows, stats, projectList] = await Promise.all([
-    getClients(),
-    getMembers(),
-    listCreatives({ clientId, projectId, assigneeId: mine ? me.id : undefined }),
-    getWeeklyStats(),
-    getProjects({ clientId }),
-  ]);
-
-  const by = (...s: Status[]) => rows.filter((r) => s.includes(r.status));
-  const buyer = team.find((m) => m.role === "media_buyer");
-
-  const columns = [
-    { key: "todo", label: "To do", dot: "grey", owner: "Editor", items: by("brief") },
+  type Todo = { key: string; items: CreativeRow[]; title: string; sub: string; href: string };
+  const todos: Todo[] = [
     {
-      key: "editing",
-      label: "Editing",
-      dot: "blue",
-      owner: "Editor",
-      // Sent-back work first: it's the most urgent thing on the editor's plate.
-      items: [...by("revisions"), ...by("editing")],
+      key: "review",
+      items: myReview,
+      title: `${myReview.length} ad${s(myReview.length)} to review`,
+      sub: myReview[0] ? `Watch and approve · oldest sent ${timeAgo(myReview[0].submittedAt ?? myReview[0].updatedAt)}` : "",
+      href: "/review",
     },
-    { key: "review", label: "In review", dot: "amber", owner: "Partner or admin", items: by("review") },
-    { key: "ready", label: "Ready to launch", dot: "green", owner: buyer ? `Media buyer · ${buyer.name}` : "Media buyer", items: by("approved") },
-    ...(showLive ? [{ key: "live", label: "Live", dot: "violet", owner: "Running", items: by("live") }] : []),
-  ];
+    {
+      key: "changes",
+      items: changes,
+      title: `${changes.length} ad${s(changes.length)} need${changes.length === 1 ? "s" : ""} changes`,
+      sub: "Read the notes, then add the new version",
+      href: changes.length === 1 ? `/creatives/${changes[0].id}` : "/review?tab=changes",
+    },
+    {
+      key: "make",
+      items: toMake,
+      title: `${toMake.length} ad${s(toMake.length)} to make`,
+      sub: "Briefed and assigned to you",
+      href: toMake.length === 1 ? `/creatives/${toMake[0].id}` : "/board?mine=1",
+    },
+    {
+      key: "launch",
+      items: can.launch(me.role) ? ready : [],
+      title: `${ready.length} ad${s(ready.length)} ready to launch`,
+      sub: "Copy the name into Ads Manager, then mark it live",
+      href: "/launch",
+    },
+  ].filter((t) => t.items.length > 0);
 
-  const weekClients = stats.clients.filter((s) => !clientId || s.client.id === clientId);
-  const delivered = weekClients.reduce((a, s) => a + s.delivered, 0);
-  const quota = weekClients.reduce((a, s) => a + s.quota, 0);
-  const weekEnd = new Date(stats.weekStart.getTime() + 6 * 86400000);
-  const reviewItems = by("review");
-  const oldestReview = reviewItems.reduce<Date | null>((o, c) => {
-    const t = c.submittedAt ?? c.updatedAt;
-    return !o || t < o ? t : o;
-  }, null);
-  const changes = by("revisions").length;
-  const liveCount = by("live").length;
-
-  const href = (patch: Partial<Search>) => {
-    const p = new URLSearchParams();
-    const next = { client: sp.client, project: sp.project, mine: sp.mine, live: sp.live, ...patch };
-    Object.entries(next).forEach(([k, v]) => v && p.set(k, v));
-    const s = p.toString();
-    return s ? `/?${s}` : "/";
-  };
+  const delivered = stats.clients.reduce((a, c) => a + c.delivered, 0);
+  const quota = stats.clients.reduce((a, c) => a + c.quota, 0);
+  const cover = coversOf(rows);
+  const quiet: ReactNode[] = [
+    waiting.length > 0 && `${waiting.length} waiting for ${[...new Set(waiting.map((c) => (forPartner(c) ? team.find((m) => m.id === c.client.partnerId)!.name : nameOf("admin"))))].join(" and ")}`,
+    !can.launch(me.role) && ready.length > 0 && `${ready.length} with ${nameOf("media_buyer")} to launch`,
+  ].filter(Boolean);
 
   return (
     <>
-      <TopBar
-        title="Board"
-        sub={`Week of ${shortDate(new Date(stats.weekStart.getTime() + 12 * 3600000))} – ${shortDate(new Date(weekEnd.getTime() + 12 * 3600000))}`}
-      >
-        <form className="flex items-center gap-2">
-          <AutoSubmit />
-          {sp.mine && <input type="hidden" name="mine" value={sp.mine} />}
-          {sp.live && <input type="hidden" name="live" value={sp.live} />}
-          <Select name="client" defaultValue={sp.client ?? ""} aria-label="Client" className="!w-40">
-            <option value="">All clients</option>
-            {clientList.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-          {projectList.length > 0 && (
-            <Select name="project" defaultValue={projectId ?? ""} aria-label="Campaign" className="!w-48">
-              <option value="">All campaigns</option>
-              {projectList.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {clientId ? p.name : `${p.client.name} · ${p.name}`}
-                </option>
-              ))}
-            </Select>
-          )}
-        </form>
-        <div className="seg">
-          <Link href={href({ mine: undefined })} className={cx(!mine && "on")}>
-            Everyone
-          </Link>
-          <Link href={href({ mine: "1" })} className={cx(mine && "on")}>
-            Assigned to me
-          </Link>
-        </div>
-        {can.create(me.role) && <ImportDriveButton opts={{ clientId, projectId }} />}
-      </TopBar>
-
-      <div className="content wide">
-        <div className="metrics">
-          <div className="metric">
-            <div className="m-label">
-              <i className="dot-grey" />
-              Approved this week
-            </div>
-            <div className="m-value">
-              {delivered}
-              <small> / {quota}</small>
-            </div>
-            <div className="m-sub">{weekClients.map((s) => `${s.client.name} ${s.delivered}/${s.quota}`).join(" · ")}</div>
+      <TopBar title={`Hi ${me.name.split(" ")[0]}`} sub={quota ? `${delivered} of ${quota} ads approved this week` : `${delivered} approved this week`} />
+      <div className="content">
+        <section>
+          <div className="section-title !mt-0">
+            <h2>Needs you</h2>
           </div>
-          <div className="metric">
-            <div className="m-label">
-              <i className="dot-blue" />
-              Being edited
-            </div>
-            <div className="m-value">{by("brief", "editing", "revisions").length}</div>
-            <div className="m-sub">{changes ? `${changes} with changes requested` : `${by("brief").length} not started`}</div>
-          </div>
-          <div className="metric">
-            <div className="m-label">
-              <i className="dot-amber" />
-              In review
-            </div>
-            <div className="m-value">{reviewItems.length}</div>
-            <div className="m-sub">{oldestReview ? `Oldest waiting ${timeAgo(oldestReview).replace(" ago", "")}` : "Nothing waiting"}</div>
-          </div>
-          <div className="metric">
-            <div className="m-label">
-              <i className="dot-green" />
-              Ready to launch
-            </div>
-            <div className="m-value">{by("approved").length}</div>
-            <div className="m-sub">
-              <Link href={href({ live: showLive ? undefined : "1" })} className="link">
-                {showLive ? "Hide live ads" : `Show ${liveCount} live ad${liveCount === 1 ? "" : "s"}`}
+          <div className="list">
+            {todos.map((t) => (
+              <Link key={t.key} href={t.href} className="li">
+                <span className="stack">
+                  {t.items.slice(0, 3).map((c) => (
+                    <Thumb key={c.id} fileId={c.latestFileId} />
+                  ))}
+                </span>
+                <span className="li-main">
+                  <span className="li-title">{t.title}</span>
+                  <span className="li-sub">{t.sub}</span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-text-4" />
               </Link>
-            </div>
+            ))}
+            {todos.length === 0 && (
+              <div className="li">
+                <span className="li-ic t-green">
+                  <CheckCircle2 size={24} />
+                </span>
+                <span className="li-main">
+                  <span className="li-title">You&apos;re all caught up</span>
+                  <span className="li-sub">New work shows up here.</span>
+                </span>
+              </div>
+            )}
           </div>
-        </div>
+          {quiet.length > 0 && <p className="dim mt-3 px-1 text-[13px]">{quiet.join(" · ")}</p>}
+        </section>
 
-        <div className="board" style={{ ["--cols" as string]: columns.length }}>
-          {columns.map((col) => (
-            <section key={col.key} className="min-w-0">
-              <div className="col-head">
-                <i className={`dot-${col.dot}`} />
-                {col.label}
-                <span className="n">{col.items.length}</span>
-              </div>
-              <div className="col-hint">{col.owner}</div>
-              <div className="col-body">
-                {col.items.map((c) => (
-                  <KCard key={c.id} c={c} showClient={!clientId} />
-                ))}
-                {col.items.length === 0 && <div className="col-empty">Nothing here</div>}
-              </div>
-            </section>
-          ))}
-        </div>
+        <section>
+          <div className="section-title">
+            <h2>Campaigns</h2>
+            <div className="spacer" />
+            {campaigns.length > 0 && <NewCampaignButton sm />}
+          </div>
+          {campaigns.length === 0 ? (
+            <EmptyState
+              title={clients.length ? "Start with your first campaign" : "Add your first client"}
+              actions={
+                clients.length ? (
+                  <>
+                    <ImportDriveButton primary label="Add videos from Drive" />
+                    <NewCampaignButton />
+                  </>
+                ) : (
+                  <Link href="/clients/new" className="btn primary">
+                    Add client
+                  </Link>
+                )
+              }
+            >
+              {clients.length ? "Paste a Google Drive folder and its videos become ads to review." : "Then paste a Drive folder and its videos become ads to review."}
+            </EmptyState>
+          ) : (
+            <div className="campaigns">
+              {campaigns.map((p) => (
+                <CampaignCard key={p.id} p={p} covers={cover(p.id)} />
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </>
   );

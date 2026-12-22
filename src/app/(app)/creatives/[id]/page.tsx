@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
-import { getCreativeDetail, getMembers, getNamingOptions, getProjects, type CreativeRow } from "@/lib/queries";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import type { ReactNode } from "react";
+import { getCreativeDetail, getMembers, getNamingOptions, getProjects, listCreatives, type CreativeRow } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { can, isTeamRole, shortDate } from "@/lib/format";
-import { canSeeClient, currentCanSee } from "@/lib/access";
+import { canSeeClient, currentCanSee, visibleClientIds } from "@/lib/access";
 import type { Status } from "@/db/schema";
-import { ButtonLink, StatusBadge, Tag, TopBar, cx } from "@/components/ui";
+import { ButtonLink, StatusBadge, TopBar, cx } from "@/components/ui";
 import { Workspace } from "@/components/workspace";
-import { CreativeActions } from "@/components/creative-actions";
-import { WinnerBar } from "@/components/variations";
+import { AdMenu, CreativeActions } from "@/components/creative-actions";
+import { CopyButton } from "@/components/client";
+import { WinnerButton } from "@/components/variations";
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ added?: string }> };
 
@@ -65,10 +65,10 @@ export default async function CreativePage({ params, searchParams }: Params) {
   switch (c.status) {
     case "brief":
     case "editing":
-      if (!latest) next = isEditor ? <>Read the brief, then <b>upload the first version</b>.</> : <>{editorName} hasn&apos;t uploaded a version yet.</>;
+      if (!latest) next = isEditor ? <>Read the brief, then <b>add the first version</b>.</> : <>{editorName} hasn&apos;t uploaded a version yet.</>;
       else if (draft)
         next = isEditor ? (
-          <>When V{n} is ready, <b>submit it for review</b>.</>
+          <>When V{n} is ready, <b>send it for review</b>.</>
         ) : (
           <>{editorName} is finishing V{n}.</>
         );
@@ -76,7 +76,7 @@ export default async function CreativePage({ params, searchParams }: Params) {
       break;
     case "revisions":
       next = isEditor ? (
-        <>{reviewerName} asked for changes. <b>Fix the open notes and upload V{n + 1}</b>.</>
+        <>{reviewerName} asked for changes. Fix the notes, then <b>add V{n + 1}</b> under the video.</>
       ) : (
         <>Back with {editorName} for changes.</>
       );
@@ -84,15 +84,13 @@ export default async function CreativePage({ params, searchParams }: Params) {
     case "review":
       if (isReviewer)
         next = (
-          <>
-            Watch V{n}. <b>Approve it</b>, or <b>leave a note</b> and it goes back to {editorName}.
-          </>
+          <>Watch the video. Happy with it? Approve. If not, write a note and it goes back to {editorName}.</>
         );
       else next = <>Waiting for {reviewerName} to approve V{n}.</>;
       break;
     case "approved":
       next = can.launch(me.role) ? (
-        <>Copy the ad name into Ads Manager, then <b>mark it as live</b>.</>
+        <>Copy the name into Ads Manager, publish, then <b>mark it live</b>.</>
       ) : (
         <>Approved. Waiting for {buyerName} to launch it.</>
       );
@@ -109,77 +107,42 @@ export default async function CreativePage({ params, searchParams }: Params) {
 
   const stepNow = STEP_OF[c.status];
 
+  // The rest of this person's review queue: this campaign first, then the longest waiting.
+  const partnerIds = new Set(team.filter((m) => m.role === "reviewer").map((m) => m.id));
+  const queue = isReviewer
+    ? (await listCreatives({ statuses: ["review"], clientIds: await visibleClientIds(me) }))
+        .filter((x) => x.id !== c.id && (me.role === "reviewer" || !x.client.partnerId || !partnerIds.has(x.client.partnerId)))
+        .sort((a, b) => Number(b.projectId === c.projectId) - Number(a.projectId === c.projectId) || +(a.submittedAt ?? a.updatedAt) - +(b.submittedAt ?? b.updatedAt))
+    : [];
+  const upNext = queue[0];
+  const back = c.project ? `/campaigns/${c.project.id}` : isTeam ? `/clients/${c.client.id}` : "/review";
+
   return (
     <>
       <TopBar
         before={
-          <ButtonLink
-            href={c.project ? `/campaigns/${c.project.id}` : isTeam ? `/clients/${c.client.id}` : "/review"}
-            variant="ghost"
-            icon
-            aria-label={`Back to ${c.project?.name ?? c.client.name}`}
-            title={`Back to ${c.project?.name ?? c.client.name}`}
-          >
-            <ArrowLeft size={15} />
+          <ButtonLink href={back} variant="ghost" icon aria-label={`Back to ${c.project?.name ?? c.client.name}`} title={`Back to ${c.project?.name ?? c.client.name}`}>
+            <ArrowLeft size={18} />
           </ButtonLink>
         }
-        title={
-          <span className="flex items-center gap-2">
-            <Tag>{c.code}</Tag>
-            {c.title}
-          </span>
-        }
-        sub={
-          <span className="inline-flex items-center gap-2">
-            {c.client.name}
-            {c.project && (
-              <>
-                {" · "}
-                <Link href={`/campaigns/${c.project.id}`} className="hover:text-text">
-                  {c.project.name}
-                </Link>
-              </>
-            )}
-            <StatusBadge status={c.status} />
-          </span>
-        }
+        title={c.title}
+        sub={[c.client.name, c.project?.name, c.code].filter(Boolean).join(" · ")}
       >
-        {isTeam && (c.status === "live" || c.winner) && <WinnerBar key={c.winnerNote} c={c} />}
-        <CreativeActions
-          creativeId={c.id}
-          status={c.status}
-          latestNumber={n}
-          latestIsDraft={draft}
-          canEdit={isEditor}
-          canReview={can.review(me.role)}
-          canLaunch={can.launch(me.role)}
-          canDelete={can.create(me.role)}
-        />
+        {isTeam && (c.status === "live" || c.winner) && <WinnerButton id={c.id} winner={c.winner} />}
+        <AdMenu creativeId={c.id} name={c.name} driveUrl={latest?.driveUrl} canDelete={can.create(me.role)} />
+        {upNext && (
+          <ButtonLink href={`/creatives/${upNext.id}`} title={upNext.title}>
+            Next to review <span className="dim num">{queue.length}</span> <ArrowRight size={15} />
+          </ButtonLink>
+        )}
       </TopBar>
 
       <div className="content wide">
         {added > 0 && (
-          <div className="box mb-4 text-[12.5px] text-green">
-            Added {added} variation{added === 1 ? "" : "s"}. {added === 1 ? "It's" : "They're"} under Variations, below the video.
+          <div className="flash">
+            <Check size={16} /> {added} variation{added === 1 ? "" : "s"} added. {added === 1 ? "It's" : "They're"} below the video.
           </div>
         )}
-        <div className="steps">
-          {STEPS.map((label, i) => {
-            const warn = i === 1 && c.status === "revisions";
-            const state = i < stepNow ? "done" : i === stepNow ? "now" : "";
-            return (
-              <Fragment key={label}>
-                {i > 0 && <span className={cx("step-line", i <= stepNow && "done")} />}
-                <span className={cx("step", state, warn && "warn")}>
-                  <span className="n">{i < stepNow ? "✓" : i + 1}</span>
-                  <span className="lab">{warn ? "Changes requested" : label}</span>
-                </span>
-              </Fragment>
-            );
-          })}
-          <span className="next">{next}</span>
-        </div>
-
         <Workspace
           key={versions.map((v) => v.id).join(",")}
           c={c}
@@ -194,6 +157,33 @@ export default async function CreativePage({ params, searchParams }: Params) {
           family={family}
           canUpload={isEditor}
           isTeam={isTeam}
+          decide={
+            <section className="panel decide" aria-label="Where this ad is">
+              <StatusBadge status={c.status} />
+              <div className="track" title={STEPS.map((l, i) => (i === stepNow ? `[${l}]` : l)).join("  ›  ")}>
+                {STEPS.map((l, i) => (
+                  <i key={l} className={cx(i < stepNow && "done", i === stepNow && (c.status === "revisions" ? "warn" : "now"))} />
+                ))}
+              </div>
+              <div className="next">{next}</div>
+              <CreativeActions
+                creativeId={c.id}
+                status={c.status}
+                latestNumber={n}
+                latestIsDraft={draft}
+                canEdit={isEditor}
+                isReviewer={isReviewer}
+                approveFor={me.role === "admin" ? partner?.name : undefined}
+                canLaunch={can.launch(me.role)}
+              />
+              {c.status === "approved" && isTeam && (
+                <div className="adname mt-3">
+                  <span>{c.name}</span>
+                  <CopyButton text={c.name} />
+                </div>
+              )}
+            </section>
+          }
         />
       </div>
     </>

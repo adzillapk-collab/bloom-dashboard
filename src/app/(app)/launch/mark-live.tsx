@@ -26,8 +26,8 @@ function Form({ creativeId, onDone }: { creativeId: number; onDone: () => void }
     <form action={action} className="text-left whitespace-normal">
       <div className="modal-body">
         <h3>Mark as live</h3>
-        <p>Do this after the ad is published in Ads Manager with its ad name.</p>
-        <Field label="Campaign / ad set (optional)" htmlFor={`ml-${creativeId}`} hint="So everyone knows where it's running.">
+        <p>Once it&apos;s published in Ads Manager under its ad name.</p>
+        <Field label="Where is it running? (optional)" htmlFor={`ml-${creativeId}`}>
           <Input id={`ml-${creativeId}`} name="adSetNote" autoFocus placeholder="Roofing · Austin 25mi · Broad" />
         </Field>
         {error && <div className="err mt-2">{error}</div>}

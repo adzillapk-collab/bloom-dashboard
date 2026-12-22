@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Search as SearchIcon } from "lucide-react";
 import { getClients, searchCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { visibleClientIds } from "@/lib/access";
 import { isTeamRole, statusesFor } from "@/lib/format";
-import { Button, EmptyState, Input, Select, TopBar, cx } from "@/components/ui";
+import { EmptyState, Input, Select, TopBar, cx } from "@/components/ui";
 import { AutoSubmit } from "@/components/auto-submit";
+import { LibraryViews } from "@/components/library-views";
 import { AdCard } from "@/components/ad-card";
 
 type Search = { q?: string; client?: string; show?: string; imported?: string; variations?: string; updated?: string; described?: string };
@@ -49,83 +51,73 @@ export default async function AllAdsPage({ searchParams }: Params) {
 
   return (
     <>
-      <TopBar title="All ads" sub={`${hits.length}${hits.length === LIMIT ? "+" : ""} ad${hits.length === 1 ? "" : "s"}${q ? ` for "${q}"` : ", newest first"}`}>
-        <div className="seg">
-          <Link href={href(undefined)} className={cx(!show && "on")}>
-            All
-          </Link>
-          <Link href={href("originals")} className={cx(show === "originals" && "on")} title="Without their variations">
-            Originals
-          </Link>
-          {team && (
-            <Link href={href("winners")} className={cx(show === "winners" && "on")}>
-              Winners
-            </Link>
-          )}
-        </div>
-        <form action="/search" className="flex gap-2">
-          <AutoSubmit />
-          {show && <input type="hidden" name="show" value={show} />}
-          {clientList.length > 1 && (
-            <Select name="client" defaultValue={sp.client ?? ""} aria-label="Client" className="!w-40">
-              <option value="">All clients</option>
-              {clientList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          )}
-          <Input name="q" defaultValue={q} key={q} placeholder="Code, hook, or what's in the video" aria-label="Search ads" className="!w-60" />
-          <Button type="submit">Search</Button>
-        </form>
-      </TopBar>
+      <TopBar title="All ads">{team && <LibraryViews view="grid" clientId={clientId} />}</TopBar>
       <div className="content wide">
+        <div className="toolbar">
+          <form action="/search" className="flex min-w-0 flex-1 flex-wrap gap-2">
+            <AutoSubmit />
+            {show && <input type="hidden" name="show" value={show} />}
+            <div className="search-big">
+              <SearchIcon size={16} className="search-ic" />
+              <Input name="q" type="search" defaultValue={q} key={q} placeholder="Search by name, hook, or what's in the video" aria-label="Search ads" />
+            </div>
+            {clientList.length > 1 && (
+              <Select name="client" defaultValue={sp.client ?? ""} aria-label="Client" className="!w-40">
+                <option value="">All clients</option>
+                {clientList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </form>
+          <div className="seg">
+            <Link href={href(undefined)} className={cx(!show && "on")}>
+              All
+            </Link>
+            <Link href={href("originals")} className={cx(show === "originals" && "on")} title="Without their variations">
+              Originals
+            </Link>
+            {team && (
+              <Link href={href("winners")} className={cx(show === "winners" && "on")}>
+                Winners
+              </Link>
+            )}
+          </div>
+        </div>
         {(added.length > 0 || described > 0) && (
-          <div className="box mb-4 text-[12.5px] text-green">
+          <div className="flash">
             {added.length > 0 && `Added ${added.join(", ")}. `}
             {described > 0 && `Filled in what's in ${described} existing ad${described === 1 ? "" : "s"}.`}
           </div>
         )}
         {hits.length === 0 ? (
           show === "winners" && !q ? (
-            <EmptyState title="No winners yet.">Open an ad that&apos;s live and doing well, and click Winner. It collects here, ready for variations.</EmptyState>
+            <EmptyState title="No winners yet">Open a live ad that does well and star it. It collects here, ready for variations.</EmptyState>
           ) : (
-            <EmptyState title={q ? `No ads match "${q}".` : "No ads yet."}>
-              {q ? "An ad is findable by what's in it once it has Claude's descriptions, or you've filled in What's in this ad on its page." : null}
+            <EmptyState title={q ? `No ads match "${q}".` : "No ads yet"}>
+              {q ? "Try fewer words, or the client's name." : null}
             </EmptyState>
           )
         ) : (
           <div className="posts">
             {hits.map((c) => (
-              <div key={c.id} className="flex min-w-0 flex-col gap-1.5">
-                <AdCard
-                  ad={{
-                    id: c.id,
-                    code: c.code,
-                    title: c.title,
-                    status: c.status,
-                    versionCount: c.versionCount,
-                    latestFileId: c.latestFileId,
-                    openComments: c.openComments,
-                    variantNote: c.variantNote,
-                    variations: c.variations,
-                    winner: team && c.winner,
-                  }}
-                  allowed={allowed}
-                />
-                <div className="dim px-1 text-[11.5px] leading-snug">
-                  <Link href={c.project ? `/campaigns/${c.project.id}` : `/clients/${c.client.id}`} className="hover:text-text">
-                    {c.client.name}
-                    {c.project ? ` · ${c.project.name}` : ""}
-                  </Link>
-                  {c.snippet && (
-                    <div className="mt-0.5 line-clamp-3">
-                      <span className="text-text-2">{c.snippet.field}:</span> {c.snippet.text}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <AdCard
+                key={c.id}
+                ad={{
+                  id: c.id,
+                  title: c.title,
+                  status: c.status,
+                  versionCount: c.versionCount,
+                  latestFileId: c.latestFileId,
+                  openComments: c.openComments,
+                  winner: team && c.winner,
+                  meta: `${c.client.name} · ${c.code}`,
+                  why: c.snippet ? `${c.snippet.field}: ${c.snippet.text}` : undefined,
+                }}
+                allowed={allowed}
+              />
             ))}
           </div>
         )}

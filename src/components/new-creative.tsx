@@ -2,7 +2,7 @@
 
 import { can } from "@/lib/format";
 import { createContext, useActionState, useCallback, useContext, useState, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import type { Client, Member, Project } from "@/db/schema";
 import { createCreative } from "@/app/actions";
 import { adName } from "@/lib/naming";
@@ -29,7 +29,7 @@ export function NewCreativeProvider({ data, children }: { data: Data; children: 
   return (
     <Ctx.Provider value={openDrawer}>
       {children}
-      <Drawer open={open} onClose={() => setOpen(false)} title="Plan an ad" sub="For an ad that isn't made yet: brief it and give it to an editor. For finished videos, use Add videos.">
+      <Drawer open={open} onClose={() => setOpen(false)} title="Plan an ad" sub="For an ad that isn't made yet.">
         {session > 0 && <NewCreativeForm key={session} data={data} initialClientId={clientId} initialProjectId={projectId} onCancel={() => setOpen(false)} />}
       </Drawer>
     </Ctx.Provider>
@@ -113,15 +113,6 @@ function NewCreativeForm({
                     ))}
                   </Select>
                 </Field>
-                <Field label="Service" htmlFor="nc-service">
-                  <Select id="nc-service" name="service" key={clientId} defaultValue="">
-                    <option value="">Any</option>
-                    {(client?.services ?? []).map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
               <Field label="Campaign" htmlFor="nc-project">
                 <Select id="nc-project" name="projectId" key={`p-${clientId}`} defaultValue={clientId === initialClientId ? (initialProjectId ?? "") : ""}>
                   <option value="">No campaign</option>
@@ -134,39 +125,10 @@ function NewCreativeForm({
                     ))}
                 </Select>
               </Field>
-              <Field label="Title" htmlFor="nc-title" hint="What the team will call it, e.g. Full roof replacement">
-                <Input id="nc-title" name="title" required autoFocus placeholder="What is this ad?" />
+              </div>
+              <Field label="Title" htmlFor="nc-title" >
+                <Input id="nc-title" name="title" required autoFocus placeholder="Full roof replacement" />
               </Field>
-            </div>
-          </div>
-        </div>
-
-        <div className="sec">
-          <div className="sec-body pt-4">
-            <div className="lbl">Ad name</div>
-            <div className="cols-3">
-              <Select name="format" value={format} onChange={(e) => setFormat(e.target.value)} aria-label="Format">
-                {naming.format.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </Select>
-              <Select name="angle" value={angle} onChange={(e) => setAngle(e.target.value)} aria-label="Angle">
-                <option value="">Angle…</option>
-                {naming.angle.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </Select>
-              <Select name="hook" value={hook} onChange={(e) => setHook(e.target.value)} aria-label="Hook">
-                <option value="">Hook…</option>
-                {naming.hook.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </Select>
-            </div>
-            <div className="mt-2.5">
-              <Tag className={cx("!max-w-full", (!angle || !hook) && "opacity-70")}>
-                {client ? adName({ clientCode: client.code, number: client.nextNumber, format, angle: angle || "Angle", hook: hook || "Hook", version: 1 }) : "Pick a client"}
-              </Tag>
             </div>
           </div>
         </div>
@@ -174,11 +136,8 @@ function NewCreativeForm({
         <div className="sec">
           <div className="sec-body pt-4">
             <div className="fields">
-              <Field label="Brief" htmlFor="nc-brief" hint="Pre-filled from the client's default brief.">
-                <Textarea id="nc-brief" name="brief" rows={8} value={brief} onChange={(e) => setBrief(e.target.value)} />
-              </Field>
-              <Field label="Footage to use" htmlFor="nc-footage" hint="Drive folder links, or which property / before-after set.">
-                <Textarea id="nc-footage" name="sourceFootage" rows={2} placeholder={client?.assetsFolderUrl || "https://drive.google.com/drive/folders/…"} />
+              <Field label="Brief" htmlFor="nc-brief">
+                <Textarea id="nc-brief" name="brief" rows={6} value={brief} onChange={(e) => setBrief(e.target.value)} />
               </Field>
               <div className="cols">
                 <Field label="Editor" htmlFor="nc-editor">
@@ -205,6 +164,55 @@ function NewCreativeForm({
                 </Field>
               </div>
             </div>
+          </div>
+        </div>
+        <div className="sec">
+          <div className="sec-body pt-4">
+            <details className="more">
+              <summary>
+                <ChevronRight size={15} /> More: footage, service, ad name
+              </summary>
+              <div className="fields mt-3">
+              <Field label="Footage to use" htmlFor="nc-footage" hint="Drive folder links, or which property / before-after set.">
+                <Textarea id="nc-footage" name="sourceFootage" rows={2} placeholder={client?.assetsFolderUrl || "https://drive.google.com/drive/folders/…"} />
+              </Field>
+                <Field label="Service" htmlFor="nc-service">
+                  <Select id="nc-service" name="service" key={clientId} defaultValue="">
+                    <option value="">Any</option>
+                    {(client?.services ?? []).map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </Select>
+                </Field>
+            <div>
+            <div className="lbl">Ad name</div>
+            <div className="cols-3">
+              <Select name="format" value={format} onChange={(e) => setFormat(e.target.value)} aria-label="Format">
+                {naming.format.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </Select>
+              <Select name="angle" value={angle} onChange={(e) => setAngle(e.target.value)} aria-label="Angle">
+                <option value="">Angle…</option>
+                {naming.angle.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </Select>
+              <Select name="hook" value={hook} onChange={(e) => setHook(e.target.value)} aria-label="Hook">
+                <option value="">Hook…</option>
+                {naming.hook.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </Select>
+            </div>
+            <div className="mt-2.5">
+              <Tag className={cx("!max-w-full", (!angle || !hook) && "opacity-70")}>
+                {client ? adName({ clientCode: client.code, number: client.nextNumber, format, angle: angle || "Angle", hook: hook || "Hook", version: 1 }) : "Pick a client"}
+              </Tag>
+            </div>
+            </div>
+              </div>
+            </details>
           </div>
         </div>
       </div>

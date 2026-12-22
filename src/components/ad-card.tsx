@@ -8,20 +8,20 @@ import { setStatus } from "@/app/actions";
 import { drivePreviewUrl, driveThumbnailUrl } from "@/lib/drive";
 import { STATUSES, statusTone } from "@/lib/format";
 import { useToast } from "./client";
-import { Tag, cx } from "./ui";
+import { cx } from "./ui";
 
 export type AdCardData = {
   id: number;
-  code: string;
   title: string;
   status: Status;
   versionCount: number;
   latestFileId: string;
   openComments: number;
   winner?: boolean;
-  variantNote?: string;
-  /** How many variations it has. */
-  variations?: number;
+  /** One quiet line under the title. */
+  meta?: string;
+  /** Why a search found it. */
+  why?: string;
 };
 
 /** Only one card plays at a time. */
@@ -77,35 +77,31 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
                 </span>
               </button>
             ) : (
-              <Link href={`/creatives/${ad.id}`} className="play dim text-[12px]">
+              <Link href={`/creatives/${ad.id}`} className="play dim text-[13px]">
                 No video yet
               </Link>
             )}
-            {ad.versionCount > 0 && <span className="kind">V{ad.versionCount}</span>}
+            {ad.versionCount > 1 && <span className="kind">V{ad.versionCount}</span>}
+            {ad.openComments > 0 && (
+              <span className="kind right" title={`${ad.openComments} open note${ad.openComments === 1 ? "" : "s"}`}>
+                <MessageSquare size={11} /> {ad.openComments}
+              </span>
+            )}
+            {ad.winner && (
+              <span className="kind right star" title="Winner">
+                <Star size={13} fill="currentColor" />
+              </span>
+            )}
           </>
         )}
       </div>
       <div className="card-body">
-        <Link href={`/creatives/${ad.id}`} className="group block" title="Open to watch and leave notes">
-          <div className="flex items-center gap-2">
-            <Tag>{ad.code}</Tag>
-            {ad.winner && <Star size={12} fill="currentColor" className="shrink-0 text-amber" aria-label="Winner" />}
-            <div className="spacer" />
-            {ad.openComments > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] text-amber num">
-                <MessageSquare size={11} /> {ad.openComments}
-              </span>
-            )}
-          </div>
-          <div className="card-title mt-1.5 group-hover:text-blue-text">{ad.title}</div>
-          {ad.variantNote && <div className="dim mt-0.5 truncate text-[11.5px]">{ad.variantNote}</div>}
+        <Link href={`/creatives/${ad.id}`}>
+          <div className="card-title">{ad.title}</div>
         </Link>
-        {!!ad.variations && (
-          <Link href={`/creatives/${ad.id}#variations`} className="link mt-1 inline-block text-[11.5px]">
-            {ad.variations} variation{ad.variations === 1 ? "" : "s"}
-          </Link>
-        )}
-        <div className="mt-2">
+        {ad.meta && <div className="card-meta">{ad.meta}</div>}
+        {ad.why && <div className="dim mt-1.5 line-clamp-2 text-[13px] leading-snug">{ad.why}</div>}
+        <div className="card-foot">
           <StatusMenu id={ad.id} status={ad.status} allowed={allowed} />
         </div>
       </div>

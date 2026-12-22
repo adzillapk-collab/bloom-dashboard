@@ -2,58 +2,92 @@
 
 import { useActionState, useState } from "react";
 import type { Status } from "@/db/schema";
-import { Trash2 } from "lucide-react";
+import { Check, Copy, Ellipsis, ExternalLink, Trash2 } from "lucide-react";
 import { approveCreative, deleteCreative, markLive, submitForReview } from "@/app/actions";
-import { ActionButton, Modal, SubmitButton, useActionFeedback } from "./client";
+import { ActionButton, Menu, MenuAction, MenuCopy, MenuLine, MenuLink, Modal, SubmitButton, useActionFeedback } from "./client";
 import { Button, Field, Input } from "./ui";
 
-/**
- * The one thing the current person can do next, shown in the top bar.
- * Sending a video back isn't a button: the reviewer's first note on it does that.
- */
-export function CreativeActions(props: {
+type Props = {
   creativeId: number;
   status: Status;
   latestNumber: number;
   latestIsDraft: boolean;
   canEdit: boolean;
-  canReview: boolean;
+  /** This ad is this person's to approve. */
+  isReviewer: boolean;
+  /** The admin may also approve in a partner's place. */
+  approveFor?: string;
   canLaunch: boolean;
-  canDelete: boolean;
-}) {
+};
+
+/** What this person can do about the ad right now. Nothing else. */
+export function CreativeActions(props: Props) {
   const { creativeId, status, latestNumber: n } = props;
   const [liveOpen, setLiveOpen] = useState(false);
-  const editorStage = status === "brief" || status === "editing" || status === "revisions";
+  const approve = () => approveCreative(creativeId);
+  const editing = status === "brief" || status === "editing" || status === "revisions";
 
   return (
-    <>
-      {props.canDelete && (
-        <ActionButton variant="ghost" confirm="Delete this ad and its notes?" title="Delete this ad" action={() => deleteCreative(creativeId)}>
-          <Trash2 size={14} /> Delete
-        </ActionButton>
-      )}
-      {editorStage && props.canEdit && props.latestIsDraft && (
+    <div className="acts">
+      {editing && props.canEdit && props.latestIsDraft && (
         <ActionButton variant="primary" action={() => submitForReview(creativeId)} success={`V${n} sent for review`}>
-          Submit V{n} for review
+          Send V{n} for review
         </ActionButton>
       )}
-
-      {status === "review" && props.canReview && (
-        <ActionButton variant="primary" action={() => approveCreative(creativeId)} success="Approved. It's now in the launch queue.">
-          Approve V{n}
+      {status === "review" && props.isReviewer && (
+        <>
+          <Button
+            onClick={() => {
+              const box = document.getElementById("comment-body");
+              box?.scrollIntoView({ block: "center", behavior: "smooth" });
+              box?.focus({ preventScroll: true });
+            }}
+          >
+            Request changes
+          </Button>
+          <ActionButton variant="primary" action={approve} success="Approved. It's ready to launch.">
+            <Check size={16} /> Approve
+          </ActionButton>
+        </>
+      )}
+      {status === "review" && !props.isReviewer && props.approveFor && (
+        <ActionButton confirm={`Approve in ${props.approveFor}'s place?`} action={approve} success="Approved. It's ready to launch.">
+          Approve for {props.approveFor}
         </ActionButton>
       )}
-
       {status === "approved" && props.canLaunch && (
         <Button variant="primary" onClick={() => setLiveOpen(true)}>
           Mark as live
         </Button>
       )}
-
       <Modal open={liveOpen} onClose={() => setLiveOpen(false)}>
         <MarkLiveForm creativeId={creativeId} onDone={() => setLiveOpen(false)} />
       </Modal>
-    </>
+    </div>
+  );
+}
+
+export function AdMenu({ creativeId, name, driveUrl, canDelete }: { creativeId: number; name: string; driveUrl?: string; canDelete: boolean }) {
+  if (!driveUrl && !canDelete) return null;
+  return (
+    <Menu trigger={<Ellipsis size={18} />} label="More" className="btn icon ghost">
+      {driveUrl && (
+        <MenuLink icon={<ExternalLink size={17} />} href={driveUrl}>
+          Open in Drive
+        </MenuLink>
+      )}
+      {canDelete && (
+        <>
+          <MenuCopy icon={<Copy size={17} />} text={name} hint={name} done="Ad name copied">
+            Copy ad name
+          </MenuCopy>
+          <MenuLine />
+          <MenuAction danger icon={<Trash2 size={17} />} confirm="Delete this ad and its notes?" action={() => deleteCreative(creativeId)}>
+            Delete ad
+          </MenuAction>
+        </>
+      )}
+    </Menu>
   );
 }
 
@@ -64,8 +98,8 @@ function MarkLiveForm({ creativeId, onDone }: { creativeId: number; onDone: () =
     <form action={action}>
       <div className="modal-body">
         <h3>Mark as live</h3>
-        <p>Do this after the ad is published in Ads Manager with the name above.</p>
-        <Field label="Campaign / ad set (optional)" htmlFor="ml-adset" hint="So everyone knows where it's running.">
+        <p>Once it&apos;s published in Ads Manager under its ad name.</p>
+        <Field label="Where is it running? (optional)" htmlFor="ml-adset">
           <Input id="ml-adset" name="adSetNote" autoFocus placeholder="Roofing · Austin 25mi · Broad" />
         </Field>
         {error && <div className="err mt-2">{error}</div>}
