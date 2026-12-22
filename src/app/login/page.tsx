@@ -15,9 +15,9 @@ export default async function LoginPage() {
     <main className="auth">
       <div className="auth-box">
         <div className="auth-brand">
-          <Logo size={34} />
+          <Logo size={40} />
           <div>
-            <div className="brand-name text-[15px]">Creative Hub</div>
+            <div className="brand-name">Bloom</div>
             <div className="brand-sub">Video ad production</div>
           </div>
         </div>

@@ -1,25 +1,33 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, MessageSquare, Play } from "lucide-react";
-import { listCreatives } from "@/lib/queries";
+import { countInStage, listCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { visibleClientIds } from "@/lib/access";
 import { driveThumbnailUrl } from "@/lib/drive";
 import { Ago, ButtonLink, ClientMark, EmptyState, Thumb, TopBar } from "@/components/ui";
 import { ReviewTabs } from "@/components/review-tabs";
+import { HoverLink } from "@/components/hover-link";
 
 export const metadata: Metadata = { title: "Review" };
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const me = await requireMember();
-  const tab = (await searchParams).tab === "changes" ? "changes" : "waiting";
+  const asked = (await searchParams).tab;
+  const tab = asked === "changes" || asked === "client" ? asked : "waiting";
   const clientIds = await visibleClientIds(me);
-  const [inReview, revisions] = await Promise.all([
-    listCreatives({ statuses: ["review"], clientIds }),
-    listCreatives({ statuses: ["revisions"], clientIds }),
+  // Only the open tab's ads are loaded; the others just show how many.
+  const [ads, waiting, changing, withClients] = await Promise.all([
+    listCreatives({ statuses: [tab === "waiting" ? "review" : tab === "client" ? "client_review" : "revisions"], clientIds }),
+    countInStage("review", clientIds),
+    countInStage("revisions", clientIds),
+    countInStage("client_review", clientIds),
   ]);
+  const inReview = tab === "waiting" ? ads : [];
+  const rows = tab === "waiting" ? [] : ads;
   const since = (c: (typeof inReview)[number]) => c.submittedAt ?? c.updatedAt;
   inReview.sort((a, b) => +since(a) - +since(b));
+  if (tab === "client") rows.sort((a, b) => +a.updatedAt - +b.updatedAt);
   // One group per campaign, oldest waiting first.
   const groups: { key: string; items: typeof inReview }[] = [];
   for (const c of inReview) {
@@ -40,7 +48,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       </TopBar>
       <div className="content">
         <div className="toolbar">
-          <ReviewTabs on={tab} waiting={inReview.length} changes={revisions.length} />
+          <ReviewTabs on={tab} waiting={waiting} changes={changing} client={withClients} />
         </div>
 
         {tab === "waiting" ? (
@@ -62,7 +70,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                   </div>
                   <div className="posts">
                     {items.map((c) => (
-                      <Link key={c.id} href={`/creatives/${c.id}`} className="card">
+                      <HoverLink key={c.id} href={`/creatives/${c.id}`} className="card">
                         <div className="thumb">
                           {c.latestFileId && !c.latestFileId.startsWith("DEMO") && (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -81,24 +89,28 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                             Sent <Ago date={since(c)} />
                           </div>
                         </div>
-                      </Link>
+                      </HoverLink>
                     ))}
                   </div>
                 </section>
               );
             })
           )
-        ) : revisions.length === 0 ? (
+        ) : rows.length === 0 ? (
+          tab === "client" ? (
+            <EmptyState title="Nothing is waiting for a client">Ads you approve for a client with a login wait here for their yes.</EmptyState>
+          ) : (
           <EmptyState title="Nothing is being changed">Ads you ask changes on wait here until the new version arrives.</EmptyState>
+          )
         ) : (
           <div className="list">
-            {revisions.map((c) => (
-              <Link key={c.id} href={`/creatives/${c.id}`} className="li">
+            {rows.map((c) => (
+              <HoverLink key={c.id} href={`/creatives/${c.id}`} className="li">
                 <Thumb fileId={c.latestFileId} />
                 <span className="li-main">
                   <span className="li-title">{c.title}</span>
                   <span className="li-sub">
-                    {c.client.name} · with {c.assignee?.name ?? "nobody yet"} · <Ago date={c.updatedAt} />
+                    {tab === "client" ? <>Waiting for {c.client.name}</> : <>{c.client.name} · with {c.assignee?.name ?? "nobody yet"}</>} · <Ago date={c.updatedAt} />
                   </span>
                 </span>
                 <span className="li-acts">
@@ -109,7 +121,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                   )}
                   <ChevronRight size={18} className="text-text-4" />
                 </span>
-              </Link>
+              </HoverLink>
             ))}
           </div>
         )}

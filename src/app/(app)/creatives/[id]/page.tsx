@@ -2,15 +2,19 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { getCreativeDetail, getMembers, getNamingOptions, getProjects, listCreatives, type CreativeRow } from "@/lib/queries";
+import { getCreativeDetail, getCreativeTitle, getMembers, getNamingOptions, getOpenCampaigns, nextToReview, type CreativeRow } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
+import { appOrigin } from "@/lib/google";
 import { can, isTeamRole, shortDate } from "@/lib/format";
-import { canSeeClient, currentCanSee, visibleClientIds } from "@/lib/access";
+import { canSeeClient, clientSignsOff, currentCanSee, visibleClientIds } from "@/lib/access";
 import type { Status } from "@/db/schema";
 import { ButtonLink, StatusBadge, TopBar, cx } from "@/components/ui";
 import { Workspace } from "@/components/workspace";
 import { AdMenu, CreativeActions } from "@/components/creative-actions";
 import { CopyButton } from "@/components/client";
+import { ActiveClient } from "@/components/active-client";
+import { Crumbs } from "@/components/crumbs";
+import { VariationStrip } from "@/components/variation-strip";
 import { WinnerButton } from "@/components/variations";
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ added?: string }> };
@@ -18,8 +22,8 @@ type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ added?:
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Pick<Params, "params">): Promise<Metadata> {
-  const d = await getCreativeDetail(Number((await params).id));
-  return { title: d && (await currentCanSee(d.creative.clientId)) ? `${d.creative.code} ${d.creative.title}` : "Not found" };
+  const c = await getCreativeTitle(Number((await params).id) || 0);
+  return { title: c && (await currentCanSee(c.clientId)) ? `${c.code} ${c.title}` : "Not found" };
 }
 
 /** An ad as a partner may have it. */
@@ -31,8 +35,7 @@ const withoutInternal = (c: CreativeRow): CreativeRow => ({
   client: { ...c.client, notes: "", defaultBrief: "", assetsFolderUrl: "", deliveryFolderUrl: "" },
 });
 
-const STEPS = ["To do", "Editing", "In review", "Ready to launch", "Live"];
-const STEP_OF: Record<Status, number> = { brief: 0, editing: 1, revisions: 1, review: 2, approved: 3, live: 4 };
+const STEP_OF: Record<Status, string> = { brief: "To do", editing: "Editing", revisions: "Editing", review: "In review", client_review: "With client", approved: "Ready to launch", live: "Live" };
 
 export default async function CreativePage({ params, searchParams }: Params) {
   const me = await requireMember();
@@ -47,7 +50,6 @@ export default async function CreativePage({ params, searchParams }: Params) {
   const { versions, comments } = detail;
   const activity = isTeam ? detail.activity : [];
   const added = Number((await searchParams).added) || 0;
-  const campaigns = isTeam ? (await getProjects({ clientId: c.clientId })).map((p) => ({ id: p.id, name: p.name })) : [];
 
   const latest = versions[0] ?? null;
   const n = latest?.number ?? 0;
@@ -58,6 +60,13 @@ export default async function CreativePage({ params, searchParams }: Params) {
   const isReviewer = me.role === "reviewer" || (me.role === "admin" && !partner);
   const buyerName = team.find((m) => m.role === "media_buyer")?.name ?? "the media buyer";
   const isEditor = can.edit(me.role);
+  // A direct client with a login approves after our admin does.
+  const [campaigns, signsOff, upNext] = await Promise.all([
+    isTeam ? getOpenCampaigns(c.clientId) : [],
+    !partner && clientSignsOff(c.clientId),
+    // The rest of this person's review queue: this campaign first, then the longest waiting.
+    isReviewer ? visibleClientIds(me).then((ids) => nextToReview(c, ids, me.role !== "reviewer")) : null,
+  ]);
   const draft = !!latest && latest.status === "draft";
 
   // One sentence that says what happens next, written for whoever is looking.
@@ -84,9 +93,12 @@ export default async function CreativePage({ params, searchParams }: Params) {
     case "review":
       if (isReviewer)
         next = (
-          <>Watch the video. Happy with it? Approve. If not, write a note and it goes back to {editorName}.</>
+          <>Watch the video. Happy with it? Approve{signsOff && <>, and {c.client.name} gets to see it</>}. If not, write a note and it goes back to {editorName}.</>
         );
       else next = <>Waiting for {reviewerName} to approve V{n}.</>;
+      break;
+    case "client_review":
+      next = <>We approved V{n}. Now it&apos;s waiting for <b>{c.client.name}</b> to approve it.</>;
       break;
     case "approved":
       next = can.launch(me.role) ? (
@@ -105,16 +117,9 @@ export default async function CreativePage({ params, searchParams }: Params) {
       break;
   }
 
-  const stepNow = STEP_OF[c.status];
+  const steps = ["To do", "Editing", "In review", ...(signsOff || c.status === "client_review" ? ["With client"] : []), "Ready to launch", "Live"];
+  const stepNow = steps.indexOf(STEP_OF[c.status]);
 
-  // The rest of this person's review queue: this campaign first, then the longest waiting.
-  const partnerIds = new Set(team.filter((m) => m.role === "reviewer").map((m) => m.id));
-  const queue = isReviewer
-    ? (await listCreatives({ statuses: ["review"], clientIds: await visibleClientIds(me) }))
-        .filter((x) => x.id !== c.id && (me.role === "reviewer" || !x.client.partnerId || !partnerIds.has(x.client.partnerId)))
-        .sort((a, b) => Number(b.projectId === c.projectId) - Number(a.projectId === c.projectId) || +(a.submittedAt ?? a.updatedAt) - +(b.submittedAt ?? b.updatedAt))
-    : [];
-  const upNext = queue[0];
   const back = c.project ? `/campaigns/${c.project.id}` : isTeam ? `/clients/${c.client.id}` : "/review";
 
   return (
@@ -126,23 +131,25 @@ export default async function CreativePage({ params, searchParams }: Params) {
           </ButtonLink>
         }
         title={c.title}
-        sub={[c.client.name, c.project?.name, c.code].filter(Boolean).join(" · ")}
+        sub={<Crumbs client={c.client} campaign={c.project} last={c.code} />}
       >
         {isTeam && (c.status === "live" || c.winner) && <WinnerButton id={c.id} winner={c.winner} />}
         <AdMenu creativeId={c.id} name={c.name} driveUrl={latest?.driveUrl} canDelete={can.create(me.role)} />
         {upNext && (
           <ButtonLink href={`/creatives/${upNext.id}`} title={upNext.title}>
-            Next to review <span className="dim num">{queue.length}</span> <ArrowRight size={15} />
+            Next to review <span className="dim num">{upNext.waiting}</span> <ArrowRight size={15} />
           </ButtonLink>
         )}
       </TopBar>
 
       <div className="content wide">
+        <ActiveClient id={c.clientId} />
         {added > 0 && (
           <div className="flash">
-            <Check size={16} /> {added} variation{added === 1 ? "" : "s"} added. {added === 1 ? "It's" : "They're"} below the video.
+            <Check size={16} /> {added} variation{added === 1 ? "" : "s"} added. {added === 1 ? "It's" : "They're"} above the video.
           </div>
         )}
+        <VariationStrip family={family} current={c.id} />
         <Workspace
           key={versions.map((v) => v.id).join(",")}
           c={c}
@@ -157,11 +164,13 @@ export default async function CreativePage({ params, searchParams }: Params) {
           family={family}
           canUpload={isEditor}
           isTeam={isTeam}
+          clientLink={isTeam && signsOff && ["client_review", "approved", "live"].includes(c.status) ? `${await appOrigin()}/client/ads/${c.id}` : undefined}
+          privateNotes={signsOff}
           decide={
-            <section className="panel decide" aria-label="Where this ad is">
+            <section key="decide" className="panel decide" aria-label="Where this ad is">
               <StatusBadge status={c.status} />
-              <div className="track" title={STEPS.map((l, i) => (i === stepNow ? `[${l}]` : l)).join("  ›  ")}>
-                {STEPS.map((l, i) => (
+              <div className="track" title={steps.map((l, i) => (i === stepNow ? `[${l}]` : l)).join("  ›  ")}>
+                {steps.map((l, i) => (
                   <i key={l} className={cx(i < stepNow && "done", i === stepNow && (c.status === "revisions" ? "warn" : "now"))} />
                 ))}
               </div>
@@ -173,6 +182,7 @@ export default async function CreativePage({ params, searchParams }: Params) {
                 latestIsDraft={draft}
                 canEdit={isEditor}
                 isReviewer={isReviewer}
+                clientName={isTeam && me.role === "admin" ? c.client.name : undefined}
                 approveFor={me.role === "admin" ? partner?.name : undefined}
                 canLaunch={can.launch(me.role)}
               />

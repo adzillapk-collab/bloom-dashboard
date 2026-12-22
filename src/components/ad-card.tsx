@@ -1,13 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { MessageSquare, Play, Star, X } from "lucide-react";
 import type { Status } from "@/db/schema";
+import type { Stack } from "@/lib/queries";
 import { setStatus } from "@/app/actions";
-import { drivePreviewUrl, driveThumbnailUrl } from "@/lib/drive";
-import { STATUSES, statusTone } from "@/lib/format";
+import { driveThumbnailUrl } from "@/lib/drive";
+import { STATUSES, statusLabel, statusTone } from "@/lib/format";
 import { useToast } from "./client";
+import { DriveFrame } from "./drive-frame";
+import { HoverLink } from "./hover-link";
 import { cx } from "./ui";
 
 export type AdCardData = {
@@ -22,6 +24,10 @@ export type AdCardData = {
   meta?: string;
   /** Why a search found it. */
   why?: string;
+  /** Its letter in the family, when variations are shown next to each other. */
+  letter?: string;
+  /** The family it stands for. More than one item shows it as a stack. */
+  stack?: Stack;
 };
 
 /** Only one card plays at a time. */
@@ -40,18 +46,14 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
     return () => window.removeEventListener(PLAY_EVENT, stop);
   }, [ad.id]);
 
+  const variations = (ad.stack?.items.length ?? 1) - 1;
+
   return (
-    <div className="card">
+    <div className={cx("card", variations > 0 && "stacked")}>
       <div className="thumb">
         {playing ? (
           <>
-            <iframe
-              src={drivePreviewUrl(ad.latestFileId)}
-              className="absolute inset-0 size-full border-0 bg-black"
-              allow="autoplay; fullscreen"
-              allowFullScreen
-              title={ad.title}
-            />
+            <DriveFrame fileId={ad.latestFileId} title={ad.title} />
             <button type="button" className="thumb-close" onClick={() => setPlaying(false)} aria-label="Stop playing" title="Stop">
               <X size={14} />
             </button>
@@ -77,10 +79,11 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
                 </span>
               </button>
             ) : (
-              <Link href={`/creatives/${ad.id}`} className="play dim text-[13px]">
+              <HoverLink href={`/creatives/${ad.id}`} className="play dim text-[13px]">
                 No video yet
-              </Link>
+              </HoverLink>
             )}
+            {ad.letter && <span className="letter">{ad.letter}</span>}
             {ad.versionCount > 1 && <span className="kind">V{ad.versionCount}</span>}
             {ad.openComments > 0 && (
               <span className="kind right" title={`${ad.openComments} open note${ad.openComments === 1 ? "" : "s"}`}>
@@ -96,11 +99,29 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
         )}
       </div>
       <div className="card-body">
-        <Link href={`/creatives/${ad.id}`}>
+        <HoverLink href={`/creatives/${ad.id}`}>
           <div className="card-title">{ad.title}</div>
-        </Link>
+        </HoverLink>
         {ad.meta && <div className="card-meta">{ad.meta}</div>}
         {ad.why && <div className="dim mt-1.5 line-clamp-2 text-[13px] leading-snug">{ad.why}</div>}
+        {ad.stack && variations > 0 && (
+          <HoverLink href={`/compare/${ad.stack.rootId}`} className="vrow" title="See them side by side">
+            <span className="vrow-thumbs">
+              {ad.stack.items.slice(0, 4).map((v) => (
+                <span key={v.id} title={`${v.letter}: ${v.label} (${statusLabel(v.status)})`}>
+                  {v.fileId && !v.fileId.startsWith("DEMO") && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={driveThumbnailUrl(v.fileId, 80)} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                  )}
+                  <i className={`dot-${statusTone(v.status)}`} />
+                </span>
+              ))}
+            </span>
+            <span className="truncate">
+              {variations} variation{variations === 1 ? "" : "s"}
+            </span>
+          </HoverLink>
+        )}
         <div className="card-foot">
           <StatusMenu id={ad.id} status={ad.status} allowed={allowed} />
         </div>
@@ -137,12 +158,15 @@ export function StatusMenu({ id, status, allowed }: { id: number; status: Status
             if (res?.error) {
               setValue(before);
               toast(res.error, "err");
+            } else if (res?.notice) {
+              setValue(before);
+              toast(res.notice);
             } else toast(`Moved to ${STATUSES.find((s) => s.key === next)?.label}`);
           });
         }}
       >
         {options.map((s) => (
-          <option key={s.key} value={s.key}>
+          <option key={s.key} value={s.key} data-tone={statusTone(s.key)}>
             {s.label}
           </option>
         ))}

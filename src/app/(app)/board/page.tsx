@@ -16,15 +16,22 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const clientId = Number(sp.client) || undefined;
   const mine = sp.mine === "1";
-  const [clientList, rows] = await Promise.all([getClients(), listCreatives({ clientId, assigneeId: mine ? me.id : undefined })]);
+  const whose = { clientId, assigneeId: mine ? me.id : undefined };
+  // Everything being worked on, and only the latest of what's live: that pile keeps growing.
+  const [clientList, rows, live] = await Promise.all([
+    getClients(),
+    listCreatives({ ...whose, statuses: ["brief", "editing", "revisions", "review", "client_review", "approved"] }),
+    listCreatives({ ...whose, statuses: ["live"], lastLaunched: 20 }),
+  ]);
   const by = (...s: Status[]) => rows.filter((r) => s.includes(r.status));
   const columns = [
     { key: "todo", label: "To do", dot: "grey", items: by("brief") },
     // Sent-back work first: it's the most urgent.
     { key: "editing", label: "Editing", dot: "blue", items: [...by("revisions"), ...by("editing")] },
     { key: "review", label: "In review", dot: "amber", items: by("review") },
+    ...(by("client_review").length ? [{ key: "client", label: "With client", dot: "amber", items: by("client_review") }] : []),
     { key: "ready", label: "Ready to launch", dot: "green", items: by("approved") },
-    { key: "live", label: "Live", dot: "violet", items: by("live").sort((a, b) => +(b.launchedAt ?? 0) - +(a.launchedAt ?? 0)).slice(0, 20) },
+    { key: "live", label: "Live", dot: "violet", items: live },
   ];
   const href = (m: boolean) => `/board?${new URLSearchParams({ ...(sp.client ? { client: sp.client } : {}), ...(m ? { mine: "1" } : {}) })}`;
 

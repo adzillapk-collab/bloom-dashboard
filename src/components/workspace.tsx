@@ -2,7 +2,7 @@
 
 import { Fragment, useActionState, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { Clock, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import type { Client, Comment, Member, Project, Version } from "@/db/schema";
 import type { CreativeRow } from "@/lib/queries";
 import {
@@ -24,14 +24,6 @@ type CommentRow = Comment & { author: Member | null };
 type ActivityRow = { id: number; message: string; createdAt: Date; actor: Member | null };
 type Naming = { format: string[]; angle: string[]; hook: string[] };
 
-function parseTime(input: string): number | null {
-  const t = input.trim();
-  if (!t) return null;
-  const parts = t.split(":").map(Number);
-  if (parts.some((p) => !Number.isFinite(p))) return null;
-  return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0];
-}
-
 /** Video on the left, what to do and the notes on the right, everything else in tabs underneath. */
 export function Workspace(props: {
   c: CreativeRow;
@@ -49,6 +41,10 @@ export function Workspace(props: {
   isTeam: boolean;
   /** This person approves this ad, so their note sends it back. */
   isReviewer: boolean;
+  /** The client's own page for this ad, once they can see it. */
+  clientLink?: string;
+  /** The client signs in too, but doesn't see our notes. */
+  privateNotes: boolean;
   /** Open campaigns of this client, to put a planned variation in. */
   campaigns: Pick<Project, "id" | "name">[];
 }) {
@@ -62,7 +58,7 @@ export function Workspace(props: {
     () =>
       comments
         .filter((cm) => cm.versionId === version?.id || (!cm.versionId && version?.id === latest?.id))
-        .sort((a, b) => (a.timestampSec ?? 1e9) - (b.timestampSec ?? 1e9) || +new Date(a.createdAt) - +new Date(b.createdAt)),
+        .sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt)),
     [comments, version, latest],
   );
 
@@ -123,6 +119,7 @@ export function Workspace(props: {
                   </span>
                 )}
                 <div className="spacer" />
+                {props.clientLink && <CopyButton text={props.clientLink} label="Copy client link" done="Link copied. Send it to the client." />}
                 <CopyButton text={version.driveUrl} label="Copy Drive link" done="Link copied. Send it to the client." />
               </div>
               <DrivePlayer key={version.id} version={version} format={c.format} />
@@ -195,7 +192,7 @@ export function Workspace(props: {
                 V{earlierOpen.v.number} still has {earlierOpen.n} open note{earlierOpen.n === 1 ? "" : "s"}
               </button>
             )}
-            <Feedback sendsBack={props.isReviewer && version.status === "in_review"} creativeId={c.id} version={version} comments={versionComments} me={me} />
+            <Feedback privateNotes={props.privateNotes} sendsBack={props.isReviewer && version.status === "in_review"} creativeId={c.id} version={version} comments={versionComments} me={me} />
           </section>
         )}
       </aside>
@@ -271,29 +268,22 @@ function UploadForm({ creativeId, nextNumber, inline }: { creativeId: number; ne
 
 // ---------------------------------------------------------------- notes
 
-/** Notes on one version. Drive's player doesn't share its time, so the time is typed (optional). */
-function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId: number; version: Version; comments: CommentRow[]; me: Member; sendsBack: boolean }) {
+/** Notes on one version. Only notes from before the time box was removed carry a time. */
+function Feedback({ creativeId, version, comments, me, sendsBack, privateNotes }: { creativeId: number; version: Version; comments: CommentRow[]; me: Member; sendsBack: boolean; privateNotes: boolean }) {
   const toast = useToast();
   const [draft, setDraft] = useState("");
-  const [at, setAt] = useState("");
   const [showResolved, setShowResolved] = useState(true);
   const [pending, start] = useTransition();
   const resolvedCount = comments.filter((cm) => cm.resolved).length;
   const visible = comments.filter((cm) => showResolved || !cm.resolved);
 
   function post() {
-    const ts = parseTime(at);
-    if (at.trim() && ts === null) {
-      toast("Type the time like 0:12 or 12", "err");
-      return;
-    }
     start(async () => {
-      const res = await addComment(creativeId, version.id, draft, ts);
+      const res = await addComment(creativeId, version.id, draft);
       if (res?.error) toast(res.error, "err");
       else {
         if (res?.notice) toast(res.notice);
         setDraft("");
-        setAt("");
       }
     });
   }
@@ -301,12 +291,13 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
   return (
     <div className="notes-body">
       <div className="notes-list">
-        {comments.length === 0 && <div className="dim px-6 py-7 text-center text-[13px]">Pause where something&apos;s off, type that time, and say what to change.</div>}
+        {comments.length === 0 && <div className="dim px-6 py-7 text-center text-[13px]">Watch the video, then write what to change.</div>}
         {visible.map((cm) => (
           <div key={cm.id} className={cx("cmt", cm.resolved && "resolved")}>
             <div className="cmt-head">
               <Avatar member={cm.author} size={22} />
               <b>{cm.author?.name ?? "Someone"}</b>
+              {cm.author?.role === "client" && <span className="badge t-blue">Client</span>}
               {cm.timestampSec !== null && <span className="tc">{formatTimestamp(cm.timestampSec).replace(/\.0$/, "")}</span>}
               <span className="when">
                 <Ago date={cm.createdAt} />
@@ -355,10 +346,7 @@ function Feedback({ creativeId, version, comments, me, sendsBack }: { creativeId
             aria-label="Note"
           />
           <div className="composer-foot">
-            <label title="Time in the video (optional)">
-              <Clock size={14} />
-              <Input value={at} onChange={(e) => setAt(e.target.value)} placeholder="0:12" aria-label="Time in the video (optional)" className="!h-[30px] !w-[62px] !px-2 !text-[13px]" />
-            </label>
+            {privateNotes && <span>The client can&apos;t see this</span>}
             <div className="spacer" />
             <Button type="submit" variant="primary" sm disabled={pending || !draft.trim()} title="Ctrl + Enter">
               {pending ? "Sending…" : sendsBack ? "Send back with note" : "Add note"}

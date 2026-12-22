@@ -1,6 +1,6 @@
-import Link from "next/link";
 import type { ProjectRow } from "@/lib/queries";
 import { driveThumbnailUrl } from "@/lib/drive";
+import { HoverLink } from "./hover-link";
 import { Badge, ClientMark, Due, cx } from "./ui";
 import { StageBar } from "./progress-bar";
 
@@ -21,7 +21,7 @@ export function CampaignCard({ p, covers, showClient = true }: { p: ProjectRow; 
     <Badge tone="violet">Live</Badge>
   ) : null;
   return (
-    <Link href={`/campaigns/${p.id}`} className={cx("cc", p.archived && "opacity-60")}>
+    <HoverLink href={`/campaigns/${p.id}`} className={cx("cc", p.archived && "opacity-60")}>
       <div className={cx("cc-cover", covers.length === 0 && SKIES[p.id % 3])}>
         {covers.slice(0, 3).map((id) => (
           // eslint-disable-next-line @next/next/no-img-element
@@ -50,17 +50,6 @@ export function CampaignCard({ p, covers, showClient = true }: { p: ProjectRow; 
           </div>
         </div>
       </div>
-    </Link>
+    </HoverLink>
   );
-}
-
-/** Up to three stills per campaign, from its ads. */
-export function coversOf(rows: { projectId: number | null; latestFileId: string }[]) {
-  const map = new Map<number, string[]>();
-  for (const r of rows) {
-    if (!r.projectId || !r.latestFileId || r.latestFileId.startsWith("DEMO")) continue;
-    const list = map.get(r.projectId) ?? [];
-    if (list.length < 3 && !list.includes(r.latestFileId)) map.set(r.projectId, [...list, r.latestFileId]);
-  }
-  return (id: number) => map.get(id) ?? [];
 }

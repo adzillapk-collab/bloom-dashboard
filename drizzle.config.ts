@@ -18,5 +18,5 @@ export default url
       out: "./drizzle",
       dialect: "postgresql",
       driver: "pglite",
-      dbCredentials: { url: "./.pglite" },
+      dbCredentials: { url: process.env.PGLITE_DIR || "./.pglite" },
     });

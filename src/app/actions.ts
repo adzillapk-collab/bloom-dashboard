@@ -21,14 +21,14 @@ import {
 } from "@/db/schema";
 import { AUTH_COOKIE } from "@/lib/auth";
 import { requireMember, startSession } from "@/lib/session";
-import { creativeClientFor, hasEmail, isReviewerFor, requireTeam, visibleClientIds } from "@/lib/access";
+import { clientSignsOff, creativeClientFor, hasEmail, isReviewerFor, requireTeam, visibleClientIds } from "@/lib/access";
 import { can, isTeamRole, statusLabel, statusesFor } from "@/lib/format";
 import { parseDriveFileId, isDriveFolderUrl, parseDriveFolderId, driveFolderUrl, driveViewUrl } from "@/lib/drive";
 import { readDriveFolder, readDriveSource, readDriveText, formatFor, titleFromFileName, type DriveSource, type DriveVideo } from "@/lib/drive-api";
 import { detailsFor, parseDetails, pickOption, type VideoDetails } from "@/lib/details";
 import { creativeCode, nextVariantLetter } from "@/lib/naming";
 import type { MatchAd } from "@/lib/match";
-import { searchCreatives } from "@/lib/queries";
+import { getClients, getProjects, searchCreatives } from "@/lib/queries";
 
 /** `notice` is a follow-up the UI should tell the user about (e.g. "Sent back to Abdul"). */
 export type ActionState = { error?: string; ok?: boolean; notice?: string } | undefined;
@@ -50,6 +50,11 @@ function refresh() {
 
 async function log(creativeId: number, actorId: number, message: string) {
   await db.insert(activity).values({ creativeId, actorId, message });
+}
+
+/** Runs the same small update for many ads, ten at a time: quick, without flooding the database. */
+async function inTens<T>(list: T[], each: (item: T) => Promise<unknown>) {
+  for (let i = 0; i < list.length; i += 10) await Promise.all(list.slice(i, i + 10).map(each));
 }
 
 async function touch(creativeId: number, data: Partial<typeof creatives.$inferInsert> = {}) {
@@ -150,6 +155,12 @@ export async function setStatus(creativeId: number, status: Status): Promise<Act
   // The same approval as the button, so it shows up under Feedback too.
   if (status === "approved" && (cur?.status === "review" || !isTeamRole(me.role))) return approveCreative(creativeId);
   if (!isTeamRole(me.role) && cur?.status !== "review") return { error: "This ad isn't waiting for your review." };
+  if (cur?.status === "client_review") {
+    // The client has the last word here; only an admin can say it for them.
+    if (status === "approved") return approveForClient(creativeId);
+    if (status === "live") return { error: "The client hasn't approved this one yet." };
+  }
+  if (status === "client_review") return { error: "Approve the ad and it goes to the client by itself." };
   if (status === "live" && cur?.status !== "approved" && me.role !== "admin") return { error: "Only approved ads can go live." };
   const now = new Date();
   const v = await latestVersion(creativeId);
@@ -222,18 +233,48 @@ export async function submitForReview(creativeId: number): Promise<ActionState> 
   return { ok: true };
 }
 
-/** Approve the latest version: a partner for their own clients, our admin for any. */
+/**
+ * Approve the latest version: a partner for their own clients, our admin for any.
+ * A direct client who can sign in has the last word, so the admin's approval sends it on to them.
+ */
 export async function approveCreative(creativeId: number): Promise<ActionState> {
   const me = await requireMember();
   if (!can.review(me.role)) return { error: "Only the partner or an admin can approve." };
-  if (!(await creativeClientFor(me, creativeId))) return { error: "That ad isn't one of yours." };
+  const clientId = await creativeClientFor(me, creativeId);
+  if (!clientId) return { error: "That ad isn't one of yours." };
   const [cur] = await db.select({ status: creatives.status }).from(creatives).where(eq(creatives.id, creativeId));
   if (cur?.status !== "review") return { error: "This ad isn't waiting for review any more. Reload to see where it is." };
   const v = await latestVersion(creativeId);
   if (!v) return { error: "Nothing to approve yet." };
+  if (await clientSignsOff(clientId)) {
+    const [client] = await db.select({ name: clients.name }).from(clients).where(eq(clients.id, clientId));
+    await db.update(versions).set({ sentToClientAt: new Date() }).where(eq(versions.id, v.id));
+    await touch(creativeId, { status: "client_review" });
+    await log(creativeId, me.id, `approved V${v.number} and sent it to the client`);
+    refresh();
+    return { ok: true, notice: `Approved. ${client.name} can see it now.` };
+  }
   await db.update(versions).set({ status: "approved" }).where(eq(versions.id, v.id));
   await touch(creativeId, { status: "approved", approvedAt: new Date() });
   await log(creativeId, me.id, `approved V${v.number}`);
+  refresh();
+  return { ok: true };
+}
+
+/** The client said yes outside Bloom (WhatsApp, a call): the admin records it for them. */
+export async function approveForClient(creativeId: number): Promise<ActionState> {
+  const me = await requireTeam();
+  if (me.role !== "admin") return { error: "Only an admin can approve for a client." };
+  const v = await latestVersion(creativeId);
+  if (!v) return { error: "Nothing to approve yet." };
+  const [moved] = await db
+    .update(creatives)
+    .set({ status: "approved", approvedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(creatives.id, creativeId), eq(creatives.status, "client_review")))
+    .returning({ id: creatives.id });
+  if (!moved) return { error: "This ad isn't waiting for the client any more. Reload to see where it is." };
+  await db.update(versions).set({ status: "approved" }).where(eq(versions.id, v.id));
+  await log(creativeId, me.id, `approved V${v.number} for the client`);
   refresh();
   return { ok: true };
 }
@@ -531,9 +572,13 @@ async function adsForMatching(clientId: number, folderFileIds: Set<string>, fold
   const vs = await db
     .select({ creativeId: versions.creativeId, number: versions.number, fileId: versions.driveFileId })
     .from(versions)
-    .where(inArray(versions.creativeId, list.map((c) => c.id)));
+    .innerJoin(creatives, eq(creatives.id, versions.creativeId))
+    .where(eq(creatives.clientId, clientId))
+    .orderBy(asc(versions.number));
+  // In version order, so the newest is the one that stays.
+  const newest = new Map(vs.map((v) => [v.creativeId, v]));
   return list.map((c) => {
-    const latest = vs.filter((v) => v.creativeId === c.id).sort((a, b) => b.number - a.number)[0];
+    const latest = newest.get(c.id);
     return {
       id: c.id,
       code: creativeCode(c.code, c.number, c.letter),
@@ -610,16 +655,18 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
   if (new Set(versionTargets).size !== versionTargets.length) return { error: "Two videos are set as the next version of the same ad. Change one of them." };
 
   // Ads already in the hub get descriptions too, so adding them later fills them in.
-  let described = 0;
-  for (const r of inHub) {
+  const toDescribe = inHub.flatMap((r) => {
     const video = source.videos.find((v) => v.id === r.fileId)!;
     const d = describe(video);
-    if (!d || r.c.clientId !== clientId) continue;
+    if (!d || r.c.clientId !== clientId) return [];
     const set = detailFields(d, naming, r.c);
-    if (Object.keys(set).length === 0) continue;
-    await db.update(creatives).set(set).where(eq(creatives.id, r.c.id));
-    described++;
-  }
+    return Object.keys(set).length ? [{ id: r.c.id, set }] : [];
+  });
+  // Two versions of one ad can both be described: those stay in order, so the same one wins every time.
+  await inTens([...Map.groupBy(toDescribe, (x) => x.id).values()], async (mine) => {
+    for (const { id, set } of mine) await db.update(creatives).set(set).where(eq(creatives.id, id));
+  });
+  const described = toDescribe.length;
   if (jobs.length === 0 && existing.length === 0) {
     if (described === 0) return { error: "Tick at least one video." };
     refresh();
@@ -651,7 +698,7 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
     if (described === 0) return { error: "Those videos are already in this campaign." };
   } else if (toMove.length) {
     await db.update(creatives).set({ projectId, updatedAt: new Date() }).where(inArray(creatives.id, toMove));
-    for (const id of toMove) await log(id, me.id, "moved this ad into the campaign");
+    await db.insert(activity).values(toMove.map((id) => ({ creativeId: id, actorId: me.id, message: "moved this ad into the campaign" })));
   }
 
   const now = new Date();
@@ -660,7 +707,7 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
   const assigneeId = num(fd, "assigneeId");
 
   // New versions of existing ads: next version number, straight back to review.
-  for (const { video, targetId } of jobs.filter((j) => j.kind === "version")) {
+  await inTens(jobs.filter((j) => j.kind === "version"), async ({ video, targetId }) => {
     const number = ((await latestVersion(targetId))?.number ?? 0) + 1;
     await db.insert(versions).values({
       creativeId: targetId,
@@ -674,35 +721,47 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
     const d = describe(video);
     await touch(targetId, { status: "review", submittedAt: now, ...(d ? detailFields(d, naming, targets.get(targetId)) : {}) });
     await log(targetId, me.id, `added V${number} from Drive (${video.name}) and sent it for review`);
-  }
+  });
 
-  /** A finished video as a new row: in review, or already running. */
-  const addAd = async (video: DriveVideo, values: Pick<typeof creatives.$inferInsert, "number"> & Partial<typeof creatives.$inferInsert>) => {
-    const [c] = await db
+  /** Finished videos as new rows: in review, or already running. Written together, however many there are. */
+  const addAds = async (list: { video: DriveVideo; values: Pick<typeof creatives.$inferInsert, "number"> & Partial<typeof creatives.$inferInsert> }[]) => {
+    const rows = await db
       .insert(creatives)
-      .values({
-        clientId,
-        projectId,
-        title: titleFromFileName(video.name),
-        format: formatFor(video.width, video.height, formats),
-        status: live ? "live" : "review",
-        assigneeId,
-        createdById: me.id,
-        ...(live ? { launchedAt: now } : { submittedAt: now }),
-        ...values,
-      })
-      .returning();
-    await db.insert(versions).values({
-      creativeId: c.id,
-      number: 1,
-      driveUrl: driveViewUrl(video.id),
-      driveFileId: video.id,
-      notes: `Added from Drive: ${video.name}`,
-      status: live ? "approved" : "in_review",
-      uploadedById: me.id,
-    });
-    await log(c.id, me.id, live ? `added ${video.name}, already live` : `added ${video.name} from Drive and sent it for review`);
-    return c;
+      .values(
+        list.map(({ video, values }) => ({
+          clientId,
+          projectId,
+          title: titleFromFileName(video.name),
+          format: formatFor(video.width, video.height, formats),
+          status: live ? ("live" as const) : ("review" as const),
+          assigneeId,
+          createdById: me.id,
+          ...(live ? { launchedAt: now } : { submittedAt: now }),
+          ...values,
+        })),
+      )
+      .returning({ id: creatives.id, number: creatives.number, letter: creatives.variantLetter });
+    // Number and letter are unique within a client, so they say which video each new row is.
+    const idOf = new Map(rows.map((r) => [`${r.number}${r.letter}`, r.id]));
+    const added = list.map(({ video, values }) => ({ video, creativeId: idOf.get(`${values.number}${values.variantLetter ?? ""}`)! }));
+    await db.insert(versions).values(
+      added.map(({ video, creativeId }) => ({
+        creativeId,
+        number: 1,
+        driveUrl: driveViewUrl(video.id),
+        driveFileId: video.id,
+        notes: `Added from Drive: ${video.name}`,
+        status: live ? ("approved" as const) : ("in_review" as const),
+        uploadedById: me.id,
+      })),
+    );
+    await db.insert(activity).values(
+      added.map(({ video, creativeId }) => ({
+        creativeId,
+        actorId: me.id,
+        message: live ? `added ${video.name}, already live` : `added ${video.name} from Drive and sent it for review`,
+      })),
+    );
   };
 
   // Variations, one original at a time so the letters follow each other.
@@ -711,20 +770,25 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
     const mine = variations.filter((j) => (targets.get(j.targetId)!.parentId ?? j.targetId) === rootId);
     const [root] = await db.select().from(creatives).where(eq(creatives.id, rootId));
     const letters = await nextLetters(rootId, mine.length);
-    for (const [i, { video, note }] of mine.entries()) {
-      const d = describe(video);
-      await addAd(video, {
-        number: root.number,
-        variantLetter: letters[i],
-        parentId: rootId,
-        variantNote: note || d?.change || "",
-        service: root.service,
-        angle: root.angle,
-        hook: root.hook,
-        // A variation's own hook or angle wins over the original's.
-        ...(d ? detailFields(d, naming) : {}),
-      });
-    }
+    await addAds(
+      mine.map(({ video, note }, i) => {
+        const d = describe(video);
+        return {
+          video,
+          values: {
+            number: root.number,
+            variantLetter: letters[i],
+            parentId: rootId,
+            variantNote: note || d?.change || "",
+            service: root.service,
+            angle: root.angle,
+            hook: root.hook,
+            // A variation's own hook or angle wins over the original's.
+            ...(d ? detailFields(d, naming) : {}),
+          },
+        };
+      }),
+    );
     await log(rootId, me.id, `added ${mine.length} variation${mine.length === 1 ? "" : "s"} (${letters.join(", ")})`);
   }
 
@@ -736,10 +800,12 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
       .set({ nextNumber: sql`${clients.nextNumber} + ${fresh.length}` })
       .where(eq(clients.id, clientId))
       .returning({ next: clients.nextNumber });
-    for (const [i, { video }] of fresh.entries()) {
-      const d = describe(video);
-      await addAd(video, { number: counter.next - fresh.length + i, brief: client.defaultBrief, ...(d ? detailFields(d, naming) : {}) });
-    }
+    await addAds(
+      fresh.map(({ video }, i) => {
+        const d = describe(video);
+        return { video, values: { number: counter.next - fresh.length + i, brief: client.defaultBrief, ...(d ? detailFields(d, naming) : {}) } };
+      }),
+    );
   }
 
   const updated = jobs.length - fresh.length - variations.length;
@@ -814,7 +880,6 @@ export async function addComment(
   creativeId: number,
   versionId: number | null,
   body: string,
-  timestampSec: number | null,
 ): Promise<ActionState> {
   const me = await requireMember();
   const text = body.trim();
@@ -826,8 +891,6 @@ export async function addComment(
     versionId,
     authorId: me.id,
     body: text,
-    // Millisecond precision so "jump to note" lands on the exact frame.
-    timestampSec: timestampSec === null ? null : Math.max(0, Math.round(timestampSec * 1000) / 1000),
   });
 
   // A note from whoever approves this ad, on the version under review, sends it straight back:
@@ -836,7 +899,7 @@ export async function addComment(
   if (versionId && (await isReviewerFor(me, clientId))) {
     const [c] = await db.select().from(creatives).where(eq(creatives.id, creativeId));
     const v = await latestVersion(creativeId);
-    if (c?.status === "review" && v && v.id === versionId && v.status === "in_review") {
+    if ((c?.status === "review" || c?.status === "client_review") && v && v.id === versionId && v.status === "in_review") {
       await db.update(versions).set({ status: "changes_requested" }).where(eq(versions.id, v.id));
       await touch(creativeId, { status: "revisions" });
       await log(creativeId, me.id, `requested changes on V${v.number}`);
@@ -889,6 +952,14 @@ export async function saveClient(_: ActionState, fd: FormData): Promise<ActionSt
     const [p] = await db.select({ role: members.role }).from(members).where(eq(members.id, partnerId));
     if (p?.role !== "reviewer") return { error: "That person isn't a partner." };
   }
+  // A direct client's own sign-in. A partner's client doesn't have one: the partner approves.
+  const [login] = id ? await db.select().from(members).where(and(eq(members.clientId, id), eq(members.role, "client"))) : [];
+  const email = partnerId ? { email: null } : await readEmail(fd, login?.id ?? null);
+  if ("error" in email) return email;
+  const saveLogin = async (clientId: number) => {
+    if (login) await db.update(members).set({ name, ...emailChange(login.email, email.email) }).where(eq(members.id, login.id));
+    else if (email.email) await db.insert(members).values({ name, role: "client", clientId, email: email.email, color: "#0f766e" });
+  };
   const values = {
     name,
     code,
@@ -913,10 +984,12 @@ export async function saveClient(_: ActionState, fd: FormData): Promise<ActionSt
       return { error: "The code can't change once creatives exist (it would rename live ads)." };
     }
     await db.update(clients).set(values).where(eq(clients.id, id));
+    await saveLogin(id);
     refresh();
     return { ok: true };
   }
   const [c] = await db.insert(clients).values(values).returning();
+  await saveLogin(c.id);
   refresh();
   redirect(`/clients/${c.id}`);
 }
@@ -1043,20 +1116,44 @@ export type QuickHit = {
   snippet: { field: string; text: string } | null;
 };
 
-/** The search box's quick results while typing. */
-export async function quickSearch(query: string): Promise<QuickHit[]> {
+export type QuickResults = {
+  clients: { id: number; name: string; businessName: string; campaigns: number }[];
+  campaigns: { id: number; name: string; client: string; ads: number }[];
+  ads: QuickHit[];
+};
+
+/** The search box's quick results while typing: clients first, then campaigns, then ads. */
+export async function quickSearch(query: string): Promise<QuickResults> {
   const me = await requireMember();
-  const hits = query.trim() ? await searchCreatives({ query: query.slice(0, 200), limit: 8, clientIds: await visibleClientIds(me) }) : [];
-  return hits.map((h) => ({
-    id: h.id,
-    code: h.code,
-    title: h.title,
-    status: h.status,
-    client: h.client.name,
-    campaign: h.project?.name ?? "",
-    fileId: h.latestFileId,
-    snippet: h.snippet,
-  }));
+  const terms = query.toLowerCase().slice(0, 200).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return { clients: [], campaigns: [], ads: [] };
+  const ids = await visibleClientIds(me);
+  const visible = <T,>(list: T[], clientId: (x: T) => number) => (ids ? list.filter((x) => ids.includes(clientId(x))) : list);
+  const [clientList, campaignList, hits] = await Promise.all([getClients(), getProjects(), searchCreatives({ query: query.slice(0, 200), limit: 6, clientIds: ids })]);
+  const has = (...text: string[]) => terms.every((t) => text.join(" ").toLowerCase().includes(t));
+  const starts = (name: string) => Number(name.toLowerCase().startsWith(terms[0]));
+  const allCampaigns = visible(campaignList, (p) => p.clientId);
+  return {
+    clients: visible(clientList, (c) => c.id)
+      .filter((c) => has(c.name, c.businessName, c.code))
+      .sort((a, b) => starts(b.name) - starts(a.name))
+      .slice(0, 4)
+      .map((c) => ({ id: c.id, name: c.name, businessName: c.businessName, campaigns: allCampaigns.filter((p) => p.clientId === c.id).length })),
+    campaigns: allCampaigns
+      .filter((p) => has(p.name, p.client.name) && terms.some((t) => p.name.toLowerCase().includes(t)))
+      .slice(0, 3)
+      .map((p) => ({ id: p.id, name: p.name, client: p.client.name, ads: p.total })),
+    ads: hits.map((h) => ({
+      id: h.id,
+      code: h.code,
+      title: h.title,
+      status: h.status,
+      client: h.client.name,
+      campaign: h.project?.name ?? "",
+      fileId: h.latestFileId,
+      snippet: h.snippet,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------- deleting for good (admins)

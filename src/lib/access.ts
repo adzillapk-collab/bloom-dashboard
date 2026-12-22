@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clients, creatives, members, type Member } from "@/db/schema";
@@ -9,10 +9,15 @@ import { getCurrentMember, requireMember } from "./session";
 
 /**
  * Which clients someone may see. null = all of them (our team).
- * A partner sees the clients they brought us.
+ * A partner sees the clients they brought us, a direct client only themselves.
  */
 export const visibleClientIds = cache(async (me: Member): Promise<number[] | null> => {
   if (isTeamRole(me.role)) return null;
+  if (me.role === "client") {
+    // Handed to a partner or archived: their own sign-in stops showing anything.
+    const own = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, me.clientId ?? -1), isNull(clients.partnerId), eq(clients.archived, false)));
+    return own.map((r) => r.id);
+  }
   const rows = await db.select({ id: clients.id }).from(clients).where(eq(clients.partnerId, me.id));
   return rows.map((r) => r.id);
 });
@@ -53,6 +58,16 @@ export async function isReviewerFor(me: Member, clientId: number) {
     .innerJoin(members, and(eq(members.id, clients.partnerId), eq(members.active, true)))
     .where(eq(clients.id, clientId));
   return !partner;
+}
+
+/** Whether this client approves their own ads in Bloom: direct, and someone there can sign in. */
+export async function clientSignsOff(clientId: number) {
+  const [m] = await db
+    .select({ id: members.id })
+    .from(members)
+    .innerJoin(clients, eq(clients.id, members.clientId))
+    .where(and(eq(members.clientId, clientId), eq(members.role, "client"), eq(members.active, true), isNotNull(members.email), isNull(clients.partnerId)));
+  return !!m;
 }
 
 /** Matches the person one of whose Google emails is this one (lower case). */

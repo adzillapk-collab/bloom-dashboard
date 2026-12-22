@@ -1,18 +1,16 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import Link from "next/link";
-import { PenLine, Play, Plus, Sparkles, Star, Video } from "lucide-react";
+import { PenLine, Plus, Sparkles, Star, Video } from "lucide-react";
 import type { Member, Project } from "@/db/schema";
 import type { CreativeRow } from "@/lib/queries";
 import { planVariation, setWinner } from "@/app/actions";
 import { copyText } from "@/lib/copy";
 import { variationPrompt } from "@/lib/details";
-import { driveThumbnailUrl } from "@/lib/drive";
 import { can } from "@/lib/format";
 import { ActionButton, Menu, MenuButton, SubmitButton, useToast } from "./client";
 import { useImportDrive } from "./import-drive";
-import { Button, Field, Input, Select, StatusBadge, Textarea, cx } from "./ui";
+import { Button, Field, Input, Select, Textarea, cx } from "./ui";
 
 type Naming = { format: string[]; angle: string[]; hook: string[] };
 type Campaign = Pick<Project, "id" | "name">;
@@ -32,7 +30,7 @@ export function Variations({ c, family, naming, team, campaigns }: { c: Creative
     <div id="variations">
       {c.winner && <WinnerNote key={c.winnerNote} id={c.id} note={c.winnerNote} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="dim min-w-[200px] flex-1 text-[13px]">{count === 0 ? "Doing well? Make more like it, changing one thing at a time." : "The original and everything made from it."}</span>
+        <span className="dim min-w-[200px] flex-1 text-[13px]">{count === 0 ? "Doing well? Make more like it, changing one thing at a time." : `${count} so far, above the video. Doing well? Make more, changing one thing at a time.`}</span>
         <Menu
           up
           trigger={
@@ -55,30 +53,6 @@ export function Variations({ c, family, naming, team, campaigns }: { c: Creative
       <div>
         {mode === "prompt" && <PromptBuilder original={original} family={family} naming={naming} onClose={() => setMode(null)} />}
         {mode === "plan" && <PlanForm original={original} naming={naming} team={team} campaigns={campaigns} onCancel={() => setMode(null)} />}
-        {count > 0 && (
-          <div className="family">
-            {family.map((f) => (
-              <Link key={f.id} href={`/creatives/${f.id}`} className={cx("fam", f.id === c.id && "cur")} aria-current={f.id === c.id || undefined}>
-                <span className="fam-thumb">
-                  {f.latestFileId && !f.latestFileId.startsWith("DEMO") ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={driveThumbnailUrl(f.latestFileId, 200)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                  ) : (
-                    <Play size={13} className="text-text-4" />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="dim flex items-center gap-1.5 text-[13px]">
-                    {f.code}
-                    {f.winner && <Star size={12} fill="currentColor" className="shrink-0 text-amber" aria-label="Winner" />}
-                  </span>
-                  <span className="fam-note">{f.parentId ? f.variantNote || f.title : "Original"}</span>
-                  <StatusBadge status={f.status} />
-                </span>
-              </Link>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

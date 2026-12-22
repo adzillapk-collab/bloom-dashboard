@@ -8,8 +8,19 @@ export const STATUSES: { key: Status; label: string; tone: Tone; hint: string }[
   { key: "editing", label: "Editing", tone: "blue", hint: "Being cut" },
   { key: "revisions", label: "Changes requested", tone: "red", hint: "Back with the editor" },
   { key: "review", label: "In review", tone: "amber", hint: "Waiting for approval" },
+  { key: "client_review", label: "Waiting for client", tone: "amber", hint: "We approved it, the client hasn't yet" },
   { key: "approved", label: "Ready to launch", tone: "green", hint: "Approved, not live yet" },
   { key: "live", label: "Live", tone: "violet", hint: "Running in Ads Manager" },
+];
+
+/** The tabs over a client's or a campaign's ads. */
+export const STAGES: { key: string; label: string; statuses: Status[] }[] = [
+  { key: "all", label: "All", statuses: [] },
+  { key: "review", label: "In review", statuses: ["review"] },
+  { key: "client", label: "With client", statuses: ["client_review"] },
+  { key: "changes", label: "Being edited", statuses: ["revisions", "editing", "brief"] },
+  { key: "approved", label: "Approved", statuses: ["approved"] },
+  { key: "live", label: "Live", statuses: ["live"] },
 ];
 
 export const statusLabel = (s: Status) => STATUSES.find((x) => x.key === s)?.label ?? s;
@@ -18,6 +29,7 @@ export const statusTone = (s: Status): Tone => STATUSES.find((x) => x.key === s)
 export const ROLES: { key: Role; label: string; description: string }[] = [
   { key: "editor", label: "Editor", description: "Uploads versions and submits them for review" },
   { key: "reviewer", label: "Partner", description: "White-label partner: comments on their clients' ads and approves them" },
+  { key: "client", label: "Client", description: "Direct client: watches and approves their own videos" },
   { key: "media_buyer", label: "Media buyer", description: "Launches approved ads" },
   { key: "admin", label: "Admin", description: "Can do everything, and approves direct clients' ads" },
 ];
@@ -41,6 +53,7 @@ export const can = {
  * The team moves ads through production, the partner approves or sends back, the media buyer launches.
  */
 export function statusesFor(role: Role): Status[] {
+  if (role === "client") return [];
   if (role === "admin") return ["brief", "editing", "review", "revisions", "approved", "live"];
   if (role === "reviewer") return ["approved", "revisions"];
   if (role === "media_buyer") return ["review", "live"];

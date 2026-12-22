@@ -11,10 +11,11 @@ import {
   uniqueIndex,
   index,
   date,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-/** "reviewer" is a white-label partner. Clients themselves don't sign in. */
-export const roleEnum = pgEnum("role", ["admin", "editor", "reviewer", "media_buyer"]);
+/** "reviewer" is a white-label partner. "client" is a direct client: they only get the pages under /client. */
+export const roleEnum = pgEnum("role", ["admin", "editor", "reviewer", "media_buyer", "client"]);
 
 export const statusEnum = pgEnum("creative_status", [
   "brief",
@@ -23,6 +24,8 @@ export const statusEnum = pgEnum("creative_status", [
   "revisions",
   "approved",
   "live",
+  // Approved by us, waiting for the client's own approval. Only for direct clients who can sign in.
+  "client_review",
 ]);
 
 export const versionStatusEnum = pgEnum("version_status", [
@@ -40,6 +43,8 @@ export const members = pgTable("members", {
   role: roleEnum("role").notNull().default("editor"),
   color: text("color").notNull().default("#6366f1"),
   active: boolean("active").notNull().default(true),
+  /** Role "client" only: whose sign-in this is. One per client; several people can share it by email. */
+  clientId: integer("client_id").references((): AnyPgColumn => clients.id, { onDelete: "cascade" }),
   /** The Google accounts that open this profile: lower case, comma separated ("a@x.com,b@y.com"). Null = can't sign in yet. */
   email: text("email").unique("members_email_unique"),
   /** Raised to end every session this person has (when an email is removed). */
@@ -157,9 +162,14 @@ export const creatives = pgTable(
     launchedAt: timestamp("launched_at", { withTimezone: true }),
   },
   (t) => [
-    index("creatives_client_idx").on(t.clientId),
+    // Counts per client and per campaign are read from these alone, without opening the ads.
+    index("creatives_client_status_idx").on(t.clientId, t.status),
+    index("creatives_project_status_idx").on(t.projectId, t.status, t.updatedAt),
     index("creatives_status_idx").on(t.status),
-    index("creatives_project_idx").on(t.projectId),
+    index("creatives_parent_idx").on(t.parentId),
+    index("creatives_updated_idx").on(t.updatedAt),
+    index("creatives_approved_idx").on(t.approvedAt),
+    index("creatives_launched_idx").on(t.launchedAt),
     uniqueIndex("creatives_code_idx").on(t.clientId, t.number, t.variantLetter),
   ],
 );
@@ -176,11 +186,13 @@ export const versions = pgTable(
     driveFileId: text("drive_file_id").notNull().default(""),
     notes: text("notes").notNull().default(""),
     status: versionStatusEnum("status").notNull().default("draft"),
+    /** When we approved it for the client to see. They never see versions without it (or our final approval). */
+    sentToClientAt: timestamp("sent_to_client_at", { withTimezone: true }),
     qc: jsonb("qc").$type<Record<string, boolean>>().notNull().default({}),
     uploadedById: integer("uploaded_by_id").references(() => members.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("versions_creative_idx").on(t.creativeId)],
+  (t) => [index("versions_latest_idx").on(t.creativeId, t.number), index("versions_file_idx").on(t.driveFileId)],
 );
 
 export const comments = pgTable(
@@ -193,12 +205,12 @@ export const comments = pgTable(
     versionId: integer("version_id").references(() => versions.id, { onDelete: "cascade" }),
     authorId: integer("author_id").references(() => members.id, { onDelete: "set null" }),
     body: text("body").notNull(),
-    /** Seconds into the video, null for general comments */
+    /** Seconds into the video. Only older notes have it. */
     timestampSec: real("timestamp_sec"),
     resolved: boolean("resolved").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("comments_creative_idx").on(t.creativeId)],
+  (t) => [index("comments_creative_idx").on(t.creativeId), index("comments_version_idx").on(t.versionId), index("comments_created_idx").on(t.createdAt)],
 );
 
 export const activity = pgTable(
@@ -212,7 +224,7 @@ export const activity = pgTable(
     message: text("message").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("activity_creative_idx").on(t.creativeId)],
+  (t) => [index("activity_creative_idx").on(t.creativeId), index("activity_created_idx").on(t.createdAt)],
 );
 
 /** The full row, email included. Server only: never pass it to a component a partner can open. */

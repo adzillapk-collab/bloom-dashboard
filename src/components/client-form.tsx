@@ -8,7 +8,7 @@ import { useActionFeedback } from "./client";
 import { Button, Field, Input, Select, Textarea, cx } from "./ui";
 
 /** Client settings, laid out like the DM Bot "Defaults" page: what it is on the left, fields on the right. */
-export function ClientForm({ client, partners, partnerId }: { client?: Client; partners: Pick<Member, "id" | "name">[]; partnerId?: number }) {
+export function ClientForm({ client, email, partners, partnerId }: { client?: Client; /** Their own sign-in, if they have one. */ email?: string; partners: Pick<Member, "id" | "name">[]; partnerId?: number }) {
   const [state, action, pending] = useActionState(saveClient, undefined);
   const [dirty, setDirty] = useState(false);
   const error = useActionFeedback(state, client ? "Client saved" : undefined, () => setDirty(false));
@@ -81,6 +81,20 @@ export function ClientForm({ client, partners, partnerId }: { client?: Client; p
             ))}
         </div>
       </div>
+
+      {kind === "direct" && (
+        <div className="s-sec">
+          <div>
+            <h3>Client login</h3>
+            <p>With an email here, the client signs in to watch and approve their own videos, after we approve them. Leave it empty to only send Drive links.</p>
+          </div>
+          <div className="fields">
+            <Field label="Client's Google email" htmlFor="c-email" hint="More than one person? Separate the emails with commas. Removing one signs them out.">
+              <Input id="c-email" name="email" type="email" multiple defaultValue={email} autoComplete="off" placeholder="john@example.com" />
+            </Field>
+          </div>
+        </div>
+      )}
 
       <div className="s-sec">
         <div>

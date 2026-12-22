@@ -2,19 +2,21 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { Search } from "lucide-react";
-import { quickSearch, type QuickHit } from "@/app/actions";
+import { Folder, Search } from "lucide-react";
+import { quickSearch, type QuickResults } from "@/app/actions";
 import { driveThumbnailUrl } from "@/lib/drive";
 import { statusLabel, statusTone } from "@/lib/format";
-import { cx } from "./ui";
+import { ClientMark, cx } from "./ui";
 
-/** Search every ad as you type. Enter opens the highlighted ad, or all results. "/" or Ctrl+K jumps here. */
+const NONE: QuickResults = { clients: [], campaigns: [], ads: [] };
+
+/** Find a client, campaign or ad as you type. Enter opens the highlighted one, or all matching ads. "/" or Ctrl+K jumps here. */
 export function SearchBox() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const [q, setQ] = useState(pathname === "/search" ? (params.get("q") ?? "") : "");
-  const [hits, setHits] = useState<QuickHit[]>([]);
+  const [found, setFound] = useState<QuickResults>(NONE);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [pending, start] = useTransition();
@@ -41,15 +43,16 @@ export function SearchBox() {
     const term = q.trim();
     latest.current = term;
     if (!term) {
-      setHits([]);
+      setFound(NONE);
       return;
     }
     const t = setTimeout(() => {
       start(async () => {
         const res = await quickSearch(term);
         if (latest.current === term) {
-          setHits(res);
-          setActive(-1);
+          setFound(res);
+          // Typing a client's name and pressing Enter goes straight to them.
+          setActive(res.clients[0]?.name.toLowerCase().startsWith(term.toLowerCase()) ? 0 : -1);
         }
       });
     }, 160);
@@ -61,6 +64,19 @@ export function SearchBox() {
     input.current?.blur();
     router.push(href);
   }
+
+  // One list for the arrow keys, in the order they're shown.
+  const hrefs = [...found.clients.map((c) => `/clients/${c.id}`), ...found.campaigns.map((c) => `/campaigns/${c.id}`), ...found.ads.map((h) => `/creatives/${h.id}`)];
+  const option = (i: number) => ({
+    type: "button" as const,
+    role: "option",
+    "aria-selected": i === active,
+    className: cx("search-hit", i === active && "on"),
+    // Move, not enter: results opening under a resting mouse must not take the highlight.
+    onMouseMove: () => setActive(i),
+    onClick: () => go(hrefs[i]),
+  });
+  const firstAd = found.clients.length + found.campaigns.length;
 
   const showAll = `/search?q=${encodeURIComponent(q.trim())}`;
 
@@ -78,38 +94,57 @@ export function SearchBox() {
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, hits.length - 1));
+            setActive((a) => Math.min(a + 1, hrefs.length - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             setActive((a) => Math.max(a - 1, -1));
           } else if (e.key === "Enter" && q.trim()) {
             e.preventDefault();
-            go(active >= 0 && hits[active] ? `/creatives/${hits[active].id}` : showAll);
+            go(hrefs[active] ?? showAll);
           } else if (e.key === "Escape") {
             setOpen(false);
             input.current?.blur();
           }
         }}
-        placeholder="Search ads"
-        aria-label="Search ads"
+        placeholder="Search clients, ads"
+        aria-label="Search clients, campaigns and ads"
         className="search-input"
       />
       {!q && <kbd className="search-kbd">/</kbd>}
       {open && q.trim() && (
         <div className="search-pop" role="listbox">
-          {hits.length === 0 ? (
-            <div className="dim px-3 py-3 text-[13px]">{pending ? "Searching…" : "No ads match."}</div>
-          ) : (
-            hits.map((h, i) => (
-              <button
-                key={h.id}
-                type="button"
-                role="option"
-                aria-selected={i === active}
-                className={cx("search-hit", i === active && "on")}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => go(`/creatives/${h.id}`)}
-              >
+          {hrefs.length === 0 && <div className="dim px-3 py-3 text-[13px]">{pending ? "Searching…" : "Nothing matches. Try fewer words."}</div>}
+          {found.clients.length > 0 && <div className="search-head">Clients</div>}
+          {found.clients.map((c, i) => (
+            <button key={`c${c.id}`} {...option(i)}>
+              <span className="search-mark">
+                <ClientMark client={c} size={30} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{c.name}</span>
+                <span className="dim block truncate text-[13px]">
+                  {[c.businessName !== c.name && c.businessName, `${c.campaigns} campaign${c.campaigns === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            </button>
+          ))}
+          {found.campaigns.length > 0 && <div className="search-head">Campaigns</div>}
+          {found.campaigns.map((c, i) => (
+            <button key={`p${c.id}`} {...option(found.clients.length + i)}>
+              <span className="search-mark text-text-3">
+                <Folder size={18} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{c.name}</span>
+                <span className="dim block truncate text-[13px]">
+                  {c.client} · {c.ads} ad{c.ads === 1 ? "" : "s"}
+                </span>
+              </span>
+            </button>
+          ))}
+          {found.ads.length > 0 && <div className="search-head">Ads</div>}
+          {found.ads.map((h, i) => (
+              <button key={h.id} {...option(firstAd + i)}>
                 <span className="thumb-sm shrink-0">
                   {h.fileId && !h.fileId.startsWith("DEMO") && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -130,11 +165,10 @@ export function SearchBox() {
                 </span>
                 <span className={cx("badge shrink-0", `t-${statusTone(h.status)}`)}>{statusLabel(h.status)}</span>
               </button>
-            ))
-          )}
-          {hits.length > 0 && (
+          ))}
+          {found.ads.length > 0 && (
             <button type="button" className="search-all" onClick={() => go(showAll)}>
-              See all results
+              See all matching ads
             </button>
           )}
         </div>

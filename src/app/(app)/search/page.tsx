@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Search as SearchIcon } from "lucide-react";
-import { getClients, searchCreatives } from "@/lib/queries";
+import { foldStacks, getClients, getStacks, searchCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { visibleClientIds } from "@/lib/access";
 import { isTeamRole, statusesFor } from "@/lib/format";
@@ -22,20 +22,21 @@ export async function generateMetadata({ searchParams }: Params): Promise<Metada
   return { title: q ? `${q} · All ads` : "All ads" };
 }
 
-/** Every ad ever made, newest first. Search it, or narrow it to a client, the originals or the winners. */
+/** Every ad ever made, newest first. Search it, or narrow it to a client or the winners. Variations sit under their original. */
 export default async function AllAdsPage({ searchParams }: Params) {
   const me = await requireMember();
   const team = isTeamRole(me.role);
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 200);
   const clientId = Number(sp.client) || undefined;
-  const show = sp.show === "originals" || (sp.show === "winners" && team) ? sp.show : undefined;
+  const show = sp.show === "winners" && team ? sp.show : undefined;
   const ids = await visibleClientIds(me);
   const [hits, allClients] = await Promise.all([searchCreatives({ query: q, limit: LIMIT, clientIds: ids, clientId, show }), getClients()]);
   const clientList = ids ? allClients.filter((c) => ids.includes(c.id)) : allClients;
   const allowed = statusesFor(me.role);
+  const stacks = foldStacks(hits, await getStacks(hits), !!q);
 
-  const href = (next: "originals" | "winners" | undefined) => {
+  const href = (next: "winners" | undefined) => {
     const p = new URLSearchParams();
     Object.entries({ q, client: sp.client, show: next }).forEach(([k, v]) => v && p.set(k, v));
     return `/search${p.size ? `?${p}` : ""}`;
@@ -54,7 +55,7 @@ export default async function AllAdsPage({ searchParams }: Params) {
       <TopBar title="All ads">{team && <LibraryViews view="grid" clientId={clientId} />}</TopBar>
       <div className="content wide">
         <div className="toolbar">
-          <form action="/search" className="flex min-w-0 flex-1 flex-wrap gap-2">
+          <form action="/search" className="flex min-w-[min(100%,300px)] flex-1 flex-wrap gap-2">
             <AutoSubmit />
             {show && <input type="hidden" name="show" value={show} />}
             <div className="search-big">
@@ -72,19 +73,14 @@ export default async function AllAdsPage({ searchParams }: Params) {
               </Select>
             )}
           </form>
-          <div className="seg">
+          {team && <div className="seg">
             <Link href={href(undefined)} className={cx(!show && "on")}>
               All
             </Link>
-            <Link href={href("originals")} className={cx(show === "originals" && "on")} title="Without their variations">
-              Originals
+            <Link href={href("winners")} className={cx(show === "winners" && "on")}>
+              Winners
             </Link>
-            {team && (
-              <Link href={href("winners")} className={cx(show === "winners" && "on")}>
-                Winners
-              </Link>
-            )}
-          </div>
+          </div>}
         </div>
         {(added.length > 0 || described > 0) && (
           <div className="flash">
@@ -102,7 +98,7 @@ export default async function AllAdsPage({ searchParams }: Params) {
           )
         ) : (
           <div className="posts">
-            {hits.map((c) => (
+            {stacks.map(({ lead: c, stack }) => (
               <AdCard
                 key={c.id}
                 ad={{
@@ -114,6 +110,7 @@ export default async function AllAdsPage({ searchParams }: Params) {
                   openComments: c.openComments,
                   winner: team && c.winner,
                   meta: `${c.client.name} · ${c.code}`,
+                  stack,
                   why: c.snippet ? `${c.snippet.field}: ${c.snippet.text}` : undefined,
                 }}
                 allowed={allowed}

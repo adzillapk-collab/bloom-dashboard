@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { Status } from "@/db/schema";
 import { Check, Copy, Ellipsis, ExternalLink, Trash2 } from "lucide-react";
-import { approveCreative, deleteCreative, markLive, submitForReview } from "@/app/actions";
+import { approveCreative, approveForClient, deleteCreative, markLive, submitForReview } from "@/app/actions";
 import { ActionButton, Menu, MenuAction, MenuCopy, MenuLine, MenuLink, Modal, SubmitButton, useActionFeedback } from "./client";
 import { Button, Field, Input } from "./ui";
 
@@ -17,6 +17,8 @@ type Props = {
   isReviewer: boolean;
   /** The admin may also approve in a partner's place. */
   approveFor?: string;
+  /** Set for the admin: they can record the client's yes when it came by phone or WhatsApp. */
+  clientName?: string;
   canLaunch: boolean;
 };
 
@@ -53,6 +55,11 @@ export function CreativeActions(props: Props) {
       {status === "review" && !props.isReviewer && props.approveFor && (
         <ActionButton confirm={`Approve in ${props.approveFor}'s place?`} action={approve} success="Approved. It's ready to launch.">
           Approve for {props.approveFor}
+        </ActionButton>
+      )}
+      {status === "client_review" && props.clientName && (
+        <ActionButton confirm={`Did ${props.clientName} say yes?`} title="When they told you on WhatsApp or a call" action={() => approveForClient(creativeId)} success="Approved. It's ready to launch.">
+          Approve for {props.clientName}
         </ActionButton>
       )}
       {status === "approved" && props.canLaunch && (

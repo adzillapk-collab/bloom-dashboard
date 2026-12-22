@@ -41,7 +41,7 @@ export function MemberRow({ member: m, canManage, isMe }: { member: Person; canM
       <Avatar member={m} size={26} />
       <Input name="name" defaultValue={m.name} aria-label="Name" className="!w-36" />
       <Input name="email" type="email" multiple defaultValue={m.email} placeholder="Google email, needed to sign in" title="More than one? Separate them with commas." aria-label={`${m.name}'s Google email`} autoComplete="off" className="!w-auto min-w-[220px] flex-1" />
-      <Select name="role" defaultValue={m.role} aria-label="Role" className="!w-32">
+      <Select name="role" defaultValue={m.role} aria-label="Role" className="!w-36">
         {ROLES.filter((r) => isTeamRole(r.key)).map((r) => (
           <option key={r.key} value={r.key}>
             {r.label}
@@ -82,7 +82,7 @@ export function AddMemberForm() {
   return (
     <form ref={ref} action={action} className="flex flex-wrap items-center gap-2">
       <Input name="name" placeholder="Add a person…" className="!w-40" aria-label="Name" required />
-      <Select name="role" defaultValue="editor" className="!w-32" aria-label="Role">
+      <Select name="role" defaultValue="editor" className="!w-36" aria-label="Role">
         {ROLES.filter((r) => isTeamRole(r.key)).map((r) => (
           <option key={r.key} value={r.key}>
             {r.label}

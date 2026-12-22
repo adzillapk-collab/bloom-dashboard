@@ -19,9 +19,11 @@ export const getCurrentMember = cache(async (): Promise<Member | null> => {
   return toMember(m);
 });
 
+/** Our team or a partner. Clients are turned away here, so every page and action refuses them unless it lives in /client. */
 export async function requireMember(): Promise<Member> {
   const m = await getCurrentMember();
   if (!m) redirect("/logout");
+  if (m.role === "client") redirect("/client");
   return m;
 }
 

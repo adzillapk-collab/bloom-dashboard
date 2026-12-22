@@ -10,7 +10,10 @@ import { Drawer, SubmitButton } from "./client";
 import { Button, Field, Input, Select, Tag, Textarea, cx } from "./ui";
 
 type Naming = { format: string[]; angle: string[]; hook: string[] };
-type Data = { clients: Client[]; team: Member[]; projects: Project[]; naming: Naming };
+/** What the drawers know about a client and a campaign. */
+export type FormClient = Pick<Client, "id" | "name" | "businessName" | "code" | "nextNumber" | "services" | "defaultBrief" | "assetsFolderUrl">;
+export type FormCampaign = Pick<Project, "id" | "name" | "clientId">;
+type Data = { clients: FormClient[]; team: Member[]; projects: FormCampaign[]; naming: Naming };
 
 const Ctx = createContext<(clientId?: number, projectId?: number) => void>(() => {});
 export const useNewCreative = () => useContext(Ctx);

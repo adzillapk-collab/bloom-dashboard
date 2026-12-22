@@ -6,14 +6,17 @@ export const OAUTH_COOKIE = "ch_oauth";
 
 export const googleReady = () => !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
 
-/** The address Google sends people back to. It has to be listed on the client ID, so a faked Host gets refused there. */
-export async function redirectUri() {
+/** The address this person has Bloom open on. */
+export async function appOrigin() {
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
   const proto = h.get("x-forwarded-proto")?.split(",")[0] ?? (local ? "http" : "https");
-  return `${proto}://${host}/auth/google/callback`;
+  return `${proto}://${host}`;
 }
+
+/** The address Google sends people back to. It has to be listed on the client ID, so a faked Host gets refused there. */
+export const redirectUri = async () => `${await appOrigin()}/auth/google/callback`;
 
 export function signInUrl(p: { redirectUri: string; state: string; nonce: string; challenge: string }) {
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");

@@ -2,17 +2,20 @@
 
 import { createContext, useActionState, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ChevronRight, FileText, FolderDown, FolderOpen, Sparkles } from "lucide-react";
-import type { Client, Member, Project } from "@/db/schema";
+import type { Member } from "@/db/schema";
 import { clientAds, importVideos, lookupVideos, type VideoPreview } from "@/app/actions";
 import { copyText } from "@/lib/copy";
 import { can, formatTimestamp } from "@/lib/format";
 import { suggestTarget } from "@/lib/match";
 import { DETAILS_FILE, claudePrompt } from "@/lib/details";
+import { useActiveClient } from "./active-client";
 import { Drawer, SubmitButton, useToast } from "./client";
+import type { FormCampaign, FormClient } from "./new-creative";
 import { Button, Field, Input, Select, Tag, Textarea, cx } from "./ui";
 
-type Data = { clients: Client[]; team: Member[]; projects: Project[]; naming: { angle: string[]; hook: string[] } };
+type Data = { clients: FormClient[]; team: Member[]; projects: FormCampaign[]; naming: { angle: string[]; hook: string[] } };
 type OpenOpts = {
   folderUrl?: string;
   projectId?: number;
@@ -22,6 +25,8 @@ type OpenOpts = {
 };
 
 const Ctx = createContext<(opts?: OpenOpts) => void>(() => {});
+
+const DataCtx = createContext<Data | null>(null);
 
 export const useImportDrive = () => useContext(Ctx);
 
@@ -36,7 +41,7 @@ export function ImportDriveProvider({ data, children }: { data: Data; children: 
   }, []);
   return (
     <Ctx.Provider value={openDrawer}>
-      {children}
+      <DataCtx.Provider value={data}>{children}</DataCtx.Provider>
       <Drawer
         open={open}
         onClose={() => setOpen(false)}
@@ -72,6 +77,36 @@ export function ImportDriveButton({
       <FolderDown size={14} />
       <span className="lab">{label}</span>
     </Button>
+  );
+}
+
+const PROMPT_TITLE = `Copy the Claude prompt. Paste it in the chat where you make the ads: Claude then writes ${DETAILS_FILE} for the Drive folder.`;
+
+/** Copies the prompt that goes with the ads you make in Claude, with the client's services in it. */
+function useCopyPrompt() {
+  const data = useContext(DataCtx);
+  const toast = useToast();
+  return async (clientId?: number | null) => {
+    if (!data) return;
+    const services = data.clients.find((c) => c.id === clientId)?.services ?? [];
+    await copyText(claudePrompt({ angles: data.naming.angle, hooks: data.naming.hook, services }));
+    toast("Prompt copied. Paste it into Claude.");
+  };
+}
+
+/** In the sidebar of every page. On a client's, campaign's or ad's page it's for that client. */
+export function SidePrompt() {
+  const copy = useCopyPrompt();
+  const data = useContext(DataCtx);
+  const pathname = usePathname();
+  const fromPage = useActiveClient();
+  const id = (kind: string) => Number(pathname.match(new RegExp(`^/${kind}/(\\d+)`))?.[1]) || null;
+  const clientId = id("clients") ?? data?.projects.find((p) => p.id === id("campaigns"))?.clientId ?? fromPage;
+  return (
+    <button type="button" className="btn block side-prompt" title={PROMPT_TITLE} aria-label="Copy Claude prompt" onClick={() => copy(clientId)}>
+      <Sparkles size={16} />
+      <span className="lab">Copy Claude prompt</span>
+    </button>
   );
 }
 
@@ -221,7 +256,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                   className="mono !text-[12.5px]"
                   onChange={(e) => setPasted(e.target.value)}
                   onBlur={() => pasted.trim() && look()}
-                  placeholder={`Paste what Claude wrote as ${DETAILS_FILE}. Not needed if that file is in the folder.`}
+                  placeholder={`Paste what Claude wrote as ${DETAILS_FILE}. Not needed if the file is in the folder.`}
                 />
                 {!original && <PromptHelp naming={data.naming} services={data.clients.find((c) => c.id === clientId)?.services ?? []} />}
               </div>
@@ -248,7 +283,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                 </div>
                 <div className="dim mb-3 text-[13px]">
                   {plural(source.videos.length, "video")}
-                  {already > 0 && ` · ${already} already in Creative Hub`}
+                  {already > 0 && ` · ${already} already in Bloom`}
                 </div>
                 {source.subfolders.length > 0 && (
                   <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px]">
@@ -276,6 +311,12 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                       <b className="font-medium">{details.from}</b>
                       {details.error ? `: ${details.error}` : ` describes ${Object.keys(details.videos).length} of ${plural(source.videos.length, "video")}.`}
                     </span>
+                  </div>
+                )}
+                {!details && source.videos.length > 0 && (
+                  <div className="dim mb-3 flex items-start gap-2 text-[13px]">
+                    <FileText size={13} className="mt-0.5 shrink-0" />
+                    <span>No JSON file from Claude in here, so the ads won&apos;t have descriptions. Add {DETAILS_FILE} to the folder and click Read again, or paste it above.</span>
                   </div>
                 )}
                 {source.videos.length === 0 ? (
@@ -355,12 +396,12 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                           {v.existing && (
                             <span className="dim block text-[13px]">
                               {v.existing.clientId !== clientId
-                                ? "Already in Creative Hub under another client"
+                                ? "Already in Bloom under another client"
                                 : inThisProject(v)
                                   ? "Already in this campaign"
                                   : selectable(v)
-                                    ? "Already in Creative Hub. Tick to move it into this campaign."
-                                    : "Already in Creative Hub"}
+                                    ? "Already in Bloom. Tick to move it into this campaign."
+                                    : "Already in Bloom"}
                             </span>
                           )}
                         </span>

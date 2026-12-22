@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, ChevronRight, ExternalLink, FolderOpen, Link2, Share2 } from "lucide-react";
-import { getMembers, getProject, listCreatives } from "@/lib/queries";
+import { ArrowLeft, Check, ChevronRight, ExternalLink, Eye, FolderOpen, Link2, Share2, UserPlus } from "lucide-react";
+import { foldStacks, getMembers, getProject, getStacks, listCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
-import { canSeeClient, currentCanSee } from "@/lib/access";
-import { can, statusesFor } from "@/lib/format";
-import type { Status } from "@/db/schema";
+import { canSeeClient, clientSignsOff, currentCanSee } from "@/lib/access";
+import { STAGES, can, statusesFor } from "@/lib/format";
 import { ButtonLink, Due, EmptyState, TopBar, cx } from "@/components/ui";
-import { Menu, MenuCopy, MenuLink } from "@/components/client";
+import { Menu, MenuCopy, MenuLine, MenuLink } from "@/components/client";
 import { driveViewUrl } from "@/lib/drive";
+import { appOrigin } from "@/lib/google";
 import { ImportDriveButton } from "@/components/import-drive";
+import { Crumbs } from "@/components/crumbs";
 import { AdCard } from "@/components/ad-card";
 import { CampaignMenu } from "./campaign-menu";
 
@@ -26,14 +27,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title: p && (await currentCanSee(p.clientId)) ? `${p.name} · ${p.client.name}` : "Campaign" };
 }
 
-const FILTERS: { key: string; label: string; statuses: Status[] }[] = [
-  { key: "all", label: "All", statuses: [] },
-  { key: "review", label: "In review", statuses: ["review"] },
-  { key: "changes", label: "Changes", statuses: ["revisions", "editing", "brief"] },
-  { key: "approved", label: "Approved", statuses: ["approved"] },
-  { key: "live", label: "Live", statuses: ["live"] },
-];
-
 export default async function CampaignPage({ params, searchParams }: Params) {
   const me = await requireMember();
   const id = Number((await params).id);
@@ -45,16 +38,21 @@ export default async function CampaignPage({ params, searchParams }: Params) {
   const updated = Number(sp.updated) || 0;
   const variations = Number(sp.variations) || 0;
   const described = Number(sp.described) || 0;
-  const [all, team] = await Promise.all([listCreatives({ projectId: id }), getMembers(true)]);
+  const isTeam = can.create(me.role);
+  // A direct client with a login gets a link to Bloom; anyone else gets the Drive links.
+  const [all, team, hasLogin] = await Promise.all([listCreatives({ projectId: id }), getMembers(true), isTeam && clientSignsOff(campaign.clientId)]);
   all.sort((a, b) => a.number - b.number || a.variantLetter.localeCompare(b.variantLetter));
-  const filter = FILTERS.find((f) => f.key === sp.show) ?? FILTERS[0];
+  const filter = STAGES.find((f) => f.key === sp.show) ?? STAGES[0];
   const ads = filter.statuses.length ? all.filter((c) => filter.statuses.includes(c.status)) : all;
-  const countFor = (f: (typeof FILTERS)[number]) => (f.statuses.length ? all.filter((c) => f.statuses.includes(c.status)).length : all.length);
+  const stacks = foldStacks(ads, await getStacks(ads));
+  const countFor = (f: (typeof STAGES)[number]) => (f.statuses.length ? all.filter((c) => f.statuses.includes(c.status)).length : all.length);
   // For sending to the client: the whole folder, or just the videos in the current filter.
   const withVideo = ads.filter((c) => c.latestFileId);
   const videoLinks = withVideo.map((c) => `${c.title}\n${driveViewUrl(c.latestFileId)}`).join("\n\n");
   const startedBy = team.find((m) => m.id === campaign.createdById) ?? null;
-  const isTeam = can.create(me.role);
+  const clientPage = `/client/campaigns/${campaign.id}`;
+  const origin = await appOrigin();
+  const onlyHere = /\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin);
   const allowed = statusesFor(me.role);
   // Once the campaign has our folder, the same button picks up new ads and new versions from it.
   const importLabel = campaign.driveFolderUrl ? "Update from Drive" : "Add videos";
@@ -80,12 +78,11 @@ export default async function CampaignPage({ params, searchParams }: Params) {
         title={campaign.name}
         sub={
           <>
-            {campaign.client.name}
-            {all.length > 0 && ` · ${done} of ${all.length} approved`} <Due due={campaign.dueDate} />
+            <Crumbs client={campaign.client} last={all.length > 0 && `${done} of ${all.length} approved`} /> <Due due={campaign.dueDate} />
           </>
         }
       >
-        {(campaign.driveFolderUrl || withVideo.length > 0) && (
+        {(campaign.driveFolderUrl || withVideo.length > 0 || hasLogin) && (
           <Menu
             trigger={
               <>
@@ -93,19 +90,43 @@ export default async function CampaignPage({ params, searchParams }: Params) {
               </>
             }
           >
+            {hasLogin && (
+              <>
+                <MenuCopy
+                  text={origin + clientPage}
+                  icon={<Link2 size={17} />}
+                  hint={onlyHere ? "Works for them once Bloom is online" : "They sign in and see what we approved"}
+                  done={`Link copied. Send it to ${campaign.client.name}.`}
+                >
+                  Copy link for {campaign.client.name}
+                </MenuCopy>
+                <MenuLink href={clientPage} icon={<Eye size={17} />}>
+                  See what they see
+                </MenuLink>
+                <MenuLine />
+              </>
+            )}
+            {isTeam && !hasLogin && !campaign.client.partnerId && (
+              <>
+                <MenuLink href={`/clients/${campaign.clientId}?tab=settings`} icon={<UserPlus size={17} />} hint="So they can approve in Bloom">
+                  Give {campaign.client.name} a login
+                </MenuLink>
+                <MenuLine />
+              </>
+            )}
             {campaign.driveFolderUrl && (
-              <MenuCopy text={campaign.driveFolderUrl} icon={<FolderOpen size={17} />} hint="The whole folder, drafts too" done="Campaign link copied">
-                Copy campaign link
+              <MenuCopy text={campaign.driveFolderUrl} icon={<FolderOpen size={17} />} hint="The whole folder, drafts too" done="Drive folder link copied">
+                Copy Drive folder link
               </MenuCopy>
             )}
             {withVideo.length > 0 && (
               <MenuCopy
                 text={videoLinks}
-                icon={<Link2 size={17} />}
+                icon={<ExternalLink size={17} />}
                 hint={filter.key === "all" ? "One link per video" : `Only the ones under ${filter.label}`}
                 done={`${withVideo.length} video link${withVideo.length === 1 ? "" : "s"} copied`}
               >
-                Copy {withVideo.length} video link{withVideo.length === 1 ? "" : "s"}
+                Copy {withVideo.length} Drive video link{withVideo.length === 1 ? "" : "s"}
               </MenuCopy>
             )}
             {campaign.driveFolderUrl && (
@@ -161,10 +182,10 @@ export default async function CampaignPage({ params, searchParams }: Params) {
           </EmptyState>
         ) : (
           <>
-            {(filter.key !== "all" || FILTERS.filter((f) => f.key !== "all" && countFor(f) > 0).length > 1) && (
+            {(filter.key !== "all" || STAGES.filter((f) => f.key !== "all" && countFor(f) > 0).length > 1) && (
               <div className="toolbar">
                 <div className="seg">
-                  {FILTERS.filter((f) => f.key === "all" || f.key === filter.key || countFor(f) > 0).map((f) => (
+                  {STAGES.filter((f) => f.key === "all" || f.key === filter.key || countFor(f) > 0).map((f) => (
                     <Link key={f.key} href={f.key === "all" ? `/campaigns/${id}` : `/campaigns/${id}?show=${f.key}`} className={cx(filter.key === f.key && "on")}>
                       {f.label} <span className="n">{countFor(f)}</span>
                     </Link>
@@ -176,7 +197,7 @@ export default async function CampaignPage({ params, searchParams }: Params) {
               <EmptyState title={`Nothing ${filter.label.toLowerCase()} right now`} />
             ) : (
               <div className="posts">
-                {ads.map((c) => (
+                {stacks.map(({ lead: c, stack }) => (
                   <AdCard
                     key={c.id}
                     ad={{
@@ -188,6 +209,7 @@ export default async function CampaignPage({ params, searchParams }: Params) {
                       openComments: c.openComments,
                       winner: isTeam && c.winner,
                       meta: c.variantNote ? `Variation: ${c.variantNote}` : c.code,
+                      stack,
                     }}
                     allowed={allowed}
                   />

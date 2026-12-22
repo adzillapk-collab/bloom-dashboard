@@ -2,13 +2,13 @@
 
 import { useEffect } from "react";
 import type { Version } from "@/db/schema";
-import { drivePreviewUrl } from "@/lib/drive";
+import { DriveFrame } from "./drive-frame";
 
 /**
  * Google Drive's own player. It streams a light copy Google makes of every video, so it's fast on
- * any connection. It doesn't tell us the playback time, so notes take a typed time instead.
+ * any connection. It doesn't tell us the playback time, so notes are about the whole video.
  */
-export function DrivePlayer({ version, format }: { version: Version; format: string }) {
+export function DrivePlayer({ version, format }: { version: Pick<Version, "id" | "number" | "driveFileId" | "notes">; format: string }) {
   const m = format.match(/(\d+)\s*[:x]\s*(\d+)/);
   const ratio = m ? Number(m[1]) / Number(m[2]) : 9 / 16;
   const box = ratio < 1 ? { height: "min(64vh, 680px)", aspectRatio: String(ratio), maxWidth: "100%" } : { width: "100%", aspectRatio: String(ratio) };
@@ -33,15 +33,8 @@ export function DrivePlayer({ version, format }: { version: Version; format: str
   return (
     <>
       <div className="stage-screen">
-        <div className="relative" style={box}>
-          <iframe
-            key={version.id}
-            src={drivePreviewUrl(version.driveFileId)}
-            className="absolute inset-0 size-full border-0"
-            allow="autoplay; fullscreen"
-            allowFullScreen
-            title={`V${version.number}`}
-          />
+        <div className="relative rounded-[10px]" style={box}>
+          <DriveFrame key={version.id} fileId={version.driveFileId} title={`V${version.number}`} />
         </div>
       </div>
       {version.notes && !version.notes.startsWith("Added from Drive") && (

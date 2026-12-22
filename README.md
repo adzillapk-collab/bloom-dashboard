@@ -1,4 +1,4 @@
-# Creative Hub
+# Bloom
 
 One place for every video ad we make, for direct clients and for white-label partners' clients.
 Everything is organised **Client → Campaign → Ads**, and each ad keeps its versions and its variations.
@@ -7,11 +7,14 @@ Everything is organised **Client → Campaign → Ads**, and each ad keeps its v
 - **Variations**: made months later, they still sit with the original (`JOHN-0042`, `JOHN-0042-B`, `JOHN-0042-C`). Each ad has a Claude prompt that knows its script, why it works and what was already tried.
 - **Winners**: star the best live ads and note why they work.
 - **All ads**: search everything by code, client, hook or what's in the video.
-- **Home**: what needs you now, then every campaign.
+- **Home**: what needs you now, the clients waiting on something, then the latest campaigns.
+- **Clients**: every client A to Z with their latest videos. A client opens on all their videos, one row per campaign. Hover a client in the sidebar to pin them on top.
+- **Search** (press `/`): clients, campaigns and ads. Type a client's name and press Enter to open them.
+- **Side by side**: an ad with variations shows as a stack; click it to see them all next to each other.
 - **Review**: ads to watch and approve, ads being changed, and every note and approval on one page. A note from whoever approves an ad sends it back.
-- **Launch**: approved ads with their final names, and what's live.
 - **Board**: all ads by stage (All ads, then Board).
 - **New**: add videos, start a campaign, plan an ad, or copy the Claude prompt.
+- **Copy Claude prompt** (in the sidebar): paste it where you make the ads. Claude writes `creatives.json`; put it in the Drive folder with the videos and **Add videos** fills in the summary, script, hook and tags of each ad. Any other `.json` name works too.
 - **Ad names** generated automatically: `JOHN-0042_9x16_BeforeAfter_ColorReveal_V2`
 
 Stack: Next.js 16 (React) · Tailwind 4 · Drizzle ORM · Neon Postgres · deploys to Vercel.
@@ -27,7 +30,7 @@ Switch with `git switch v1-dark` or `git switch v2-light`, then restart the tool
 
 ## Who gets in, and how
 
-Everyone signs in with **Google**, and only if an admin has added their email. Clients don't sign in: send them the video links (**Copy Drive link** on an ad; **Share** on a campaign, for the whole folder or one link per video).
+Everyone signs in with **Google**, and only if an admin has added their email. Direct clients can sign in too, to their own small area. Or send them the Drive links instead (**Copy Drive link** on an ad; **Share** on a campaign).
 
 | Role | Can |
 | --- | --- |
@@ -35,6 +38,9 @@ Everyone signs in with **Google**, and only if an admin has added their email. C
 | Editor | Add videos, upload versions, submit for review |
 | Media buyer | Add videos, mark approved ads as live, star winners |
 | Partner | Sees only their own clients: comments and approves |
+| Client | Direct clients only. Sees their own videos once we've approved them: approves, or writes what to change. No drafts, internal notes, names or other clients |
+
+**A client's login:** add their Google email under the client's **Settings → Client login**. Then **Share → Copy link for (client)** on a campaign, and send it to them. They sign in and land on that campaign, with their other campaigns in the sidebar. **See what they see** in the same menu shows their page. The link only works for them once the tool is online.
 
 Add the team's emails in **Settings**, a partner's on the partner's page. One person can have several: separate them with commas. Removing an email signs that person out.
 
@@ -43,11 +49,13 @@ For the live site: `npm run admin:login -- https://YOUR-APP.vercel.app` (`AUTH_S
 
 **Sign-in switched off:** with `SKIP_LOGIN=1` in `.env.local`, the tool on your own PC opens straight as the admin. Remove that line and restart to use Google login again. The live site ignores it.
 
+**See it as a partner or client:** with the sample data running (`npm run dev:sample`), open `http://partner.localhost:3000/auth/skip?as=partner` or `http://client.localhost:3000/auth/skip?as=client`. Each address keeps its own sign-in. It never works on the real data.
+
 ### Google login
 
 Free, and no other service involved. In https://console.cloud.google.com, in the same project as the Drive key:
 
-1. **Google Auth Platform → Get started**: app name "Creative Hub", your email, audience **External**.
+1. **Google Auth Platform → Get started**: app name "Bloom", your email, audience **External**.
 2. **Audience → Publish app**, so it isn't limited to test users. It only asks for the email address, so Google doesn't have to review it.
 3. **Clients → Create client → Web application**. Under **Authorised redirect URIs** add:
    - `http://localhost:3000/auth/google/callback`
@@ -73,7 +81,7 @@ Stop `npm run dev` before running `db:push` or `db:seed` against the local datab
 ## Deploy (GitHub + Neon + Vercel)
 
 ### 1. Neon database
-1. Create a project at https://console.neon.tech.
+1. Create a project at https://console.neon.tech. Note its **region**: Vercel should run in the same one (step 3).
 2. Click **Connect** and copy the **pooled** connection string (`postgresql://…-pooler…/neondb?sslmode=require`).
 3. Put it in `.env.local` as `DATABASE_URL=…`, then run:
    ```bash
@@ -95,7 +103,14 @@ Push this folder to a new repository. `.env.local` and the local database are gi
    | `AUTH_SECRET` | output of `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `NEXT_PUBLIC_GOOGLE_API_KEY` | see below |
 
-3. Deploy. Changing `AUTH_SECRET` later signs everyone out.
+3. Under **Settings → Functions → Function Region**, pick the region closest to your Neon project. Every page asks the database a few things in turn, so a far-away region makes every page slow.
+4. Deploy. Changing `AUTH_SECRET` later signs everyone out.
+
+When `src/db/schema.ts` changes (new columns or indexes), run `npm run db:push` against Neon before deploying.
+
+### Staying fast with many ads
+- Lists use `listCreatives`, which leaves out the long texts. Counts come from `getStageCounts`, never from loading the ads.
+- Links in long lists use `HoverLink`, so a page full of cards doesn't preload every ad.
 
 ## Videos from Google Drive
 
@@ -114,7 +129,8 @@ What you need:
 | Add videos | Team | **Add videos**, paste a folder or video links, tick the videos. They land in review, or as live if they already run |
 | To do | Team | Or **Plan an ad** that isn't made yet: title, format/angle/hook, brief, editor |
 | Editing | Editor | Uploads the export to the client's Drive folder, pastes the file link as V1, clicks **Submit V1 for review** |
-| In review | Partner, or the admin for a direct client | Watches in Drive's player and adds notes (with the time, if useful), or clicks **Approve**. The first note sends it back to the editor |
+| In review | Partner, or the admin for a direct client | Watches in Drive's player and adds notes, or clicks **Approve**. The first note sends it back to the editor |
+| With client | A direct client with a login | After the admin approves, they watch it and click **Approve**, or write what to change, which sends it back to the editor. Said yes on WhatsApp instead? The admin clicks **Approve for (client)** |
 | Changes requested | Team | Export V2 into the same Drive folder (deleting V1 is fine), then **Update from Drive** on the campaign. Each new file is matched to its ad by name ("AD - 1 v2.mp4" → "AD - 1"); confirm or change the match. It becomes V2 and goes back to review. Or paste a single file link on the ad page |
 | Ready to launch | Media buyer | Copies the ad name into Ads Manager, clicks **Mark as live** |
 

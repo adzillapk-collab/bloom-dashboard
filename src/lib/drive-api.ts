@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { isDetailsFile } from "./details";
+import { pickDetailsFile } from "./details";
 
 export type DriveVideo = {
   id: string;
@@ -86,7 +86,7 @@ export async function readDriveSource(pasted: string): Promise<DriveSource> {
   const isFolder = (f: ApiFile) => f.mimeType === "application/vnd.google-apps.folder";
   const folders = await Promise.all(files.filter(isFolder).map((f) => readDriveFolder(f.id)));
   const loose = files.filter((f) => !isFolder(f));
-  const detailsFile = loose.find((f) => isDetailsFile(f.name));
+  const detailsFile = pickDetailsFile(loose);
   const wrong = loose.find((f) => f !== detailsFile && !f.mimeType.startsWith("video/"));
   if (wrong) throw new Error(`"${wrong.name}" isn't a video.`);
 
@@ -125,16 +125,15 @@ export async function readDriveFolder(folderId: string): Promise<DriveFolder> {
     pageToken = page.nextPageToken ?? "";
   } while (pageToken);
 
+  // Newest wins if there are several ("creatives (1).json" after a re-upload).
+  const detailsFile = pickDetailsFile(
+    files.filter((f) => !f.mimeType.startsWith("application/vnd.google-apps")).sort((a, b) => (b.modifiedTime ?? "").localeCompare(a.modifiedTime ?? "")),
+  );
   return {
     id: folder.id,
     name: folder.name,
     subfolders: files.filter((f) => f.mimeType === "application/vnd.google-apps.folder").map((f) => ({ id: f.id, name: f.name })),
-    // Newest wins if there are several ("creatives (1).json" after a re-upload).
-    detailsFile:
-      files
-        .filter((f) => isDetailsFile(f.name) && !f.mimeType.startsWith("application/vnd.google-apps"))
-        .sort((a, b) => (b.modifiedTime ?? "").localeCompare(a.modifiedTime ?? ""))
-        .map((f) => ({ id: f.id, name: f.name }))[0] ?? null,
+    detailsFile: detailsFile && { id: detailsFile.id, name: detailsFile.name },
     videos: files
       .filter((f) => f.mimeType.startsWith("video/"))
       .map(toVideo),
@@ -173,7 +172,9 @@ export function titleFromFileName(name: string) {
 
 /** A small text file's contents (the folder's creatives.json). */
 export async function readDriveText(fileId: string): Promise<string> {
-  const res = await driveFetch(`files/${fileId}`, { alt: "media", supportsAllDrives: "true" });
+  let res = await driveFetch(`files/${fileId}`, { alt: "media", supportsAllDrives: "true" });
+  // Google sometimes refuses downloads through the API for a while. The file's public link still works then.
+  if (!res.ok) res = await fetch(`https://drive.usercontent.google.com/download?${new URLSearchParams({ id: fileId, export: "download" })}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Couldn't open the details file (Google Drive returned ${res.status}).`);
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > 2_000_000) throw new Error("The details file is too big (over 2 MB).");

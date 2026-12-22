@@ -169,20 +169,13 @@ export function Thumb({ fileId, className }: { fileId: string; className?: strin
     <span className={cx("thumb-sm", className)}>
       {fileId && !fileId.startsWith("DEMO") && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={driveThumbnailUrl(fileId, 200)} alt="" decoding="async" referrerPolicy="no-referrer" />
+        <img src={driveThumbnailUrl(fileId, 200)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       )}
     </span>
   );
 }
 
-export function Logo({ size = 30 }: { size?: number }) {
-  return (
-    <svg className="logo" style={{ width: size, height: size }} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="9" fill="#1b1b1f" />
-      <path d="M12.5 10.2v11.6c0 .8.9 1.3 1.6.9l9-5.8c.6-.4.6-1.4 0-1.8l-9-5.8c-.7-.4-1.6.1-1.6.9z" fill="#fff" />
-    </svg>
-  );
-}
+export { Logo } from "./logo";
 
 /**
  * "5m ago". Rendered on the server and again in the browser a moment later, so the two can

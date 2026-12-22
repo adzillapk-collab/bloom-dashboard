@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/db";
 import { members } from "@/db/schema";
 import { hasEmail } from "@/lib/access";
-import { LOGIN_NOTE_COOKIE, same } from "@/lib/auth";
+import { HOME, LOGIN_NOTE_COOKIE, NEXT_COOKIE, isSharedPath, same, scopeOf } from "@/lib/auth";
 import { OAUTH_COOKIE, googleReady, redirectUri, verifiedEmail } from "@/lib/google";
 import { startSession } from "@/lib/session";
 
@@ -14,7 +14,7 @@ async function refuse(note: string) {
   return go("/login");
 }
 
-/** Google sends people back here. Only an email that's on the team list (or a partner's) gets in. */
+/** Google sends people back here. Only an email an admin added (team, partner or client) gets in. */
 export async function GET(request: NextRequest) {
   const jar = await cookies();
   const [state, nonce, verifier] = (jar.get(OAUTH_COOKIE)?.value ?? "").split(".");
@@ -28,8 +28,11 @@ export async function GET(request: NextRequest) {
   const email = await verifiedEmail({ code, redirectUri: await redirectUri(), verifier, nonce });
   if (!email) return refuse("Google couldn't confirm who you are. Try again.");
   const [m] = await db.select().from(members).where(hasEmail(email));
-  if (!m) return refuse(`${email} isn't on the list. Ask an admin to add it, or pick your other Google account.`);
+  if (!m) return refuse(`${email} isn't on the list. Pick your other Google account, or ask us to add it.`);
   if (!m.active) return refuse(`${email} is switched off. Ask an admin.`);
   await startSession(m);
-  return go(m.role === "reviewer" ? "/review" : "/");
+  // Someone who opened a shared link gets what the link was for. The proxy and the page still check it's theirs.
+  const next = jar.get(NEXT_COOKIE)?.value ?? "";
+  jar.delete(NEXT_COOKIE);
+  return go(isSharedPath(next) ? next : HOME[scopeOf(m.role)]);
 }

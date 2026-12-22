@@ -2,16 +2,16 @@
 
 import { createContext, useActionState, useCallback, useContext, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import type { Client } from "@/db/schema";
 import { createCampaign } from "@/app/actions";
 import { Drawer, SubmitButton } from "./client";
+import type { FormClient } from "./new-creative";
 import { Button, Field, Input, Select, Textarea, type ButtonVariant } from "./ui";
 
 const Ctx = createContext<(clientId?: number) => void>(() => {});
 export const useNewCampaign = () => useContext(Ctx);
 
 /** A campaign for one of the partner's clients: what's needed and where the footage is. */
-export function NewCampaignProvider({ clients, children }: { clients: Client[]; children: ReactNode }) {
+export function NewCampaignProvider({ clients, children }: { clients: FormClient[]; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState<number | undefined>();
   const [session, setSession] = useState(0);
@@ -52,7 +52,7 @@ export function NewCampaignButton({
   );
 }
 
-function CampaignForm({ clients, initialClientId, onCancel }: { clients: Client[]; initialClientId?: number; onCancel: () => void }) {
+function CampaignForm({ clients, initialClientId, onCancel }: { clients: FormClient[]; initialClientId?: number; onCancel: () => void }) {
   const [state, action] = useActionState(createCampaign, undefined);
   if (clients.length === 0) {
     return <div className="panel-body dim">Add a client first, under Clients.</div>;

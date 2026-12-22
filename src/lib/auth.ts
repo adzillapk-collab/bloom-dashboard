@@ -41,9 +41,15 @@ export function same(a: string, b: string) {
 
 // ---------------------------------------------------------------- sessions
 
-/** "account" is a partner: they only see their own clients. */
-export type Scope = "team" | "account";
-export const scopeOf = (r: Role): Scope => (r === "reviewer" ? "account" : "team");
+/** "account" is a partner: they only see their own clients. "client" only gets the pages under /client. */
+export type Scope = "team" | "account" | "client";
+export const scopeOf = (r: Role): Scope => (r === "reviewer" ? "account" : r === "client" ? "client" : "team");
+/** Where each kind of person lands. */
+export const HOME: Record<Scope, string> = { team: "/", account: "/review", client: "/client" };
+
+/** The shared link someone opened before signing in, so they land on it afterwards. */
+export const NEXT_COOKIE = "ch_next";
+export const isSharedPath = (p: string) => /^\/(client|(client\/)?campaigns\/\d+|client\/ads\/\d+|creatives\/\d+)$/.test(p);
 
 export type Session = { memberId: number; scope: Scope; version: number };
 
@@ -59,7 +65,7 @@ export async function readSession(token: string | undefined): Promise<Session | 
   if (parts.length !== 5) return null;
   const [id, scope, version, exp, sig] = parts;
   if (!same(sig, await sign(`session:${id}.${scope}.${version}.${exp}`))) return null;
-  if (!(Number(exp) > Date.now()) || (scope !== "team" && scope !== "account")) return null;
+  if (!(Number(exp) > Date.now()) || (scope !== "team" && scope !== "account" && scope !== "client")) return null;
   return { memberId: Number(id), scope, version: Number(version) };
 }
 

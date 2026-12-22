@@ -1,113 +1,139 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, CheckCircle2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { requireTeam } from "@/lib/access";
-import { getClients, getMembers, getProjects, getWeeklyStats, listCreatives, type CreativeRow } from "@/lib/queries";
-import { can, timeAgo } from "@/lib/format";
-import { EmptyState, Thumb, TopBar } from "@/components/ui";
-import { CampaignCard, coversOf } from "@/components/campaign-card";
+import type { Status } from "@/db/schema";
+import { editingFor, getCampaignCovers, getClientCovers, getClients, getDeliveredThisWeek, getMembers, getProjects, getStageCounts, onlyAdIn, reviewsWaitingSince } from "@/lib/queries";
+import { needingAttention, summarizeClients } from "@/lib/client-summary";
+import { ClientCard } from "@/components/client-card";
+import { EmptyState } from "@/components/ui";
+import { CampaignCard } from "@/components/campaign-card";
 import { ImportDriveButton } from "@/components/import-drive";
 import { NewCampaignButton } from "@/components/new-campaign";
 
-/** Two questions: what needs me now, and where is everything? */
+const RECENT = 6;
+
+/** One sentence on where things stand, the clients that need something, then what was worked on last. */
 export default async function HomePage() {
   const me = await requireTeam();
-  const [rows, campaigns, stats, team, clients] = await Promise.all([listCreatives(), getProjects(), getWeeklyStats(), getMembers(), getClients()]);
-  const withStatus = (...s: CreativeRow["status"][]) => rows.filter((r) => s.includes(r.status));
+  const admin = me.role === "admin";
+  // Counts, not the ads themselves: this page opens the most, and has to stay quick however many ads there are.
+  const [counts, campaigns, approved, team, clients, mine] = await Promise.all([
+    getStageCounts(),
+    getProjects(),
+    getDeliveredThisWeek(),
+    getMembers(),
+    getClients(),
+    // Our admin sees all the editing going on; everyone else sees their own share of it.
+    admin ? null : editingFor(me.id),
+  ]);
+  const clientOf = new Map(clients.map((c) => [c.id, c]));
   const nameOf = (role: string) => team.find((m) => m.role === role)?.name ?? "someone";
+  const inStages = (...s: Status[]) => counts.filter((r) => s.includes(r.status));
+  const sum = (list: { n: number }[]) => list.reduce((a, r) => a + r.n, 0);
 
   // The admin approves direct clients' ads; a partner approves their own.
-  const partnerIds = new Set(team.filter((m) => m.role === "reviewer").map((m) => m.id));
-  const forPartner = (c: CreativeRow) => !!c.client.partnerId && partnerIds.has(c.client.partnerId);
-  const review = withStatus("review").sort((a, b) => +(a.submittedAt ?? a.updatedAt) - +(b.submittedAt ?? b.updatedAt));
-  const myReview = me.role === "admin" ? review.filter((c) => !forPartner(c)) : [];
-  const waiting = review.filter((c) => !myReview.includes(c));
-  const changes = withStatus("revisions").filter((c) => me.role === "admin" || c.assigneeId === me.id);
-  const toMake = withStatus("brief", "editing").filter((c) => c.assigneeId === me.id);
-  const ready = withStatus("approved");
-  const s = (n: number) => (n === 1 ? "" : "s");
+  const partnerOf = (clientId: number) => team.find((m) => m.role === "reviewer" && m.id === clientOf.get(clientId)?.partnerId);
+  const review = inStages("review");
+  const waiting = admin ? review.filter((r) => partnerOf(r.clientId)) : review;
+  const reviews = admin ? review.filter((r) => !partnerOf(r.clientId)) : review;
+  const ready = inStages("approved");
+  const withClients = inStages("client_review");
+  const editing = mine ?? inStages("brief", "editing", "revisions");
 
-  type Todo = { key: string; items: CreativeRow[]; title: string; sub: string; href: string };
-  const todos: Todo[] = [
-    {
-      key: "review",
-      items: myReview,
-      title: `${myReview.length} ad${s(myReview.length)} to review`,
-      sub: myReview[0] ? `Watch and approve · oldest sent ${timeAgo(myReview[0].submittedAt ?? myReview[0].updatedAt)}` : "",
-      href: "/review",
-    },
-    {
-      key: "changes",
-      items: changes,
-      title: `${changes.length} ad${s(changes.length)} need${changes.length === 1 ? "s" : ""} changes`,
-      sub: "Read the notes, then add the new version",
-      href: changes.length === 1 ? `/creatives/${changes[0].id}` : "/review?tab=changes",
-    },
-    {
-      key: "make",
-      items: toMake,
-      title: `${toMake.length} ad${s(toMake.length)} to make`,
-      sub: "Briefed and assigned to you",
-      href: toMake.length === 1 ? `/creatives/${toMake[0].id}` : "/board?mine=1",
-    },
-    {
-      key: "launch",
-      items: can.launch(me.role) ? ready : [],
-      title: `${ready.length} ad${s(ready.length)} ready to launch`,
-      sub: "Copy the name into Ads Manager, then mark it live",
-      href: "/launch",
-    },
-  ].filter((t) => t.items.length > 0);
+  // The page's opening sentence, one part per stage. A count of one opens that ad.
+  const only = async (n: number, statuses: Status[], href: string, scope?: Parameters<typeof onlyAdIn>[1]) => {
+    const id = n === 1 ? await onlyAdIn(statuses, scope) : null;
+    return id ? `/creatives/${id}` : href;
+  };
+  const editingHref = editing.length > 0 && editing.every((r) => r.status === "revisions") ? "/review?tab=changes" : admin ? "/board" : "/board?mine=1";
+  const [reviewsHref, readyHref, editHref, since] = await Promise.all([
+    only(sum(reviews), ["review"], "/review", { clientIds: reviews.map((r) => r.clientId) }),
+    only(sum(ready), ["approved"], "/board"),
+    only(sum(editing), ["brief", "editing", "revisions"], editingHref, admin ? {} : { assigneeId: me.id }),
+    admin && waiting.length > 0 ? reviewsWaitingSince() : [],
+  ]);
+  const glance = [
+    { emoji: "🎬", n: sum(reviews), rest: admin ? "to review" : "in review", href: reviewsHref },
+    { emoji: "🚀", n: sum(ready), rest: "ready to launch", href: readyHref },
+    { emoji: "✂️", n: sum(editing), rest: admin ? "being edited" : "to edit", href: editHref },
+  ];
+  // Word by word, since each one comes into focus on its own. A count and its emoji stay together.
+  const sentence: ReactNode[] = [
+    ...`Hi ${me.name.split(" ")[0]}, right now you have`.split(" "),
+    ...glance.flatMap((g, i) => {
+      const last = i === glance.length - 1;
+      const end = last ? "." : i === glance.length - 2 ? "" : ",";
+      return [
+        ...(last ? ["and"] : []),
+        <Link key={g.rest} href={g.href}>
+          <span className="emoji" aria-hidden>
+            {g.emoji}
+          </span>
+          <b>
+            {g.n || "no"} ad{g.n === 1 ? "" : "s"}
+          </b>
+        </Link>,
+        ...`${g.rest}${end}`.split(" "),
+      ];
+    }),
+  ];
 
-  const delivered = stats.clients.reduce((a, c) => a + c.delivered, 0);
-  const quota = stats.clients.reduce((a, c) => a + c.quota, 0);
-  const cover = coversOf(rows);
-  const quiet: ReactNode[] = [
-    waiting.length > 0 && `${waiting.length} waiting for ${[...new Set(waiting.map((c) => (forPartner(c) ? team.find((m) => m.id === c.client.partnerId)!.name : nameOf("admin"))))].join(" and ")}`,
-    !can.launch(me.role) && ready.length > 0 && `${ready.length} with ${nameOf("media_buyer")} to launch`,
+  const delivered = clients.reduce((a, c) => a + (approved.get(c.id) ?? 0), 0);
+  const quota = clients.reduce((a, c) => a + c.weeklyQuota, 0);
+  const waitingClients = needingAttention(summarizeClients(clients, counts, campaigns));
+  const shown = waitingClients.slice(0, 8);
+  const touched = (p: (typeof campaigns)[number]) => +(p.lastActivity ?? p.createdAt);
+  const latest = [...campaigns].sort((a, b) => touched(b) - touched(a)).slice(0, RECENT);
+  const [clientCovers, campaignCovers] = await Promise.all([getClientCovers(shown.map((c) => c.id)), getCampaignCovers(latest.map((p) => p.id))]);
+  // Whose review they're waiting for, the longest-waiting ad's first.
+  const sinceOf = new Map(since.map((r) => [r.clientId, +new Date(r.since)]));
+  const reviewers = [
+    ...new Set([...waiting].sort((a, b) => (sinceOf.get(a.clientId) ?? 0) - (sinceOf.get(b.clientId) ?? 0)).map((r) => partnerOf(r.clientId)?.name ?? nameOf("admin"))),
+  ].join(" and ");
+  const quiet = [
+    quota ? `${delivered} of ${quota} ads approved this week` : `${delivered} approved this week`,
+    admin && waiting.length > 0 && `${sum(waiting)} waiting for ${reviewers}`,
+    withClients.length > 0 && `${sum(withClients)} waiting for ${withClients.length === 1 ? clientOf.get(withClients[0].clientId)!.name : "clients"}`,
   ].filter(Boolean);
 
   return (
     <>
-      <TopBar title={`Hi ${me.name.split(" ")[0]}`} sub={quota ? `${delivered} of ${quota} ads approved this week` : `${delivered} approved this week`} />
-      <div className="content">
-        <section>
-          <div className="section-title !mt-0">
-            <h2>Needs you</h2>
-          </div>
-          <div className="list">
-            {todos.map((t) => (
-              <Link key={t.key} href={t.href} className="li">
-                <span className="stack">
-                  {t.items.slice(0, 3).map((c) => (
-                    <Thumb key={c.id} fileId={c.latestFileId} />
-                  ))}
-                </span>
-                <span className="li-main">
-                  <span className="li-title">{t.title}</span>
-                  <span className="li-sub">{t.sub}</span>
-                </span>
-                <ChevronRight size={18} className="shrink-0 text-text-4" />
-              </Link>
+      <div className="content !pt-6">
+        <section className="glance">
+          <h1>
+            {sentence.map((word, i) => (
+              <Fragment key={i}>
+                <span className="w" style={{ ["--i" as string]: i }}>
+                  {word}
+                </span>{" "}
+              </Fragment>
             ))}
-            {todos.length === 0 && (
-              <div className="li">
-                <span className="li-ic t-green">
-                  <CheckCircle2 size={24} />
-                </span>
-                <span className="li-main">
-                  <span className="li-title">You&apos;re all caught up</span>
-                  <span className="li-sub">New work shows up here.</span>
-                </span>
-              </div>
-            )}
-          </div>
-          {quiet.length > 0 && <p className="dim mt-3 px-1 text-[13px]">{quiet.join(" · ")}</p>}
+          </h1>
+          <p style={{ ["--i" as string]: sentence.length }}>{quiet.join(" · ")}</p>
         </section>
+
+        {waitingClients.length > 0 && clients.length > 1 && (
+          <section>
+            <div className="section-title">
+              <h2>Clients waiting on something</h2>
+              <div className="spacer" />
+              <Link href="/clients" className="btn sm">
+                All {clients.length} clients <ChevronRight size={14} />
+              </Link>
+            </div>
+            <div className="clients">
+              {shown.map((c) => (
+                <ClientCard key={c.id} c={c} covers={clientCovers.get(c.id)} />
+              ))}
+            </div>
+            {waitingClients.length > 8 && <p className="dim mt-3 text-[13px]">And {waitingClients.length - 8} more under All clients.</p>}
+          </section>
+        )}
 
         <section>
           <div className="section-title">
-            <h2>Campaigns</h2>
+            <h2>{campaigns.length > RECENT ? "Latest campaigns" : "Campaigns"}</h2>
             <div className="spacer" />
             {campaigns.length > 0 && <NewCampaignButton sm />}
           </div>
@@ -131,8 +157,8 @@ export default async function HomePage() {
             </EmptyState>
           ) : (
             <div className="campaigns">
-              {campaigns.map((p) => (
-                <CampaignCard key={p.id} p={p} covers={cover(p.id)} />
+              {latest.map((p) => (
+                <CampaignCard key={p.id} p={p} covers={campaignCovers.get(p.id) ?? []} />
               ))}
             </div>
           )}

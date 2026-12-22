@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { copyText } from "@/lib/copy";
 import { createPortal, useFormStatus } from "react-dom";
 import Link from "next/link";
@@ -194,6 +194,50 @@ export function Menu({
         </div>
       )}
     </div>
+  );
+}
+
+/** The same list, opened by a right-click at the pointer. Arrow keys move through it. */
+export function ContextMenu({ at, label, onClose, children }: { at: { x: number; y: number }; label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    // Kept inside the window, whichever corner was clicked.
+    el.style.left = `${Math.max(8, Math.min(at.x, window.innerWidth - el.offsetWidth - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(at.y, window.innerHeight - el.offsetHeight - 8))}px`;
+  }, [at]);
+  useEffect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    const away = (e: Event) => !ref.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        from?.focus({ preventScroll: true });
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>(".mi") ?? [])];
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === "ArrowDown" ? i + 1 : i < 0 ? -1 : i - 1;
+      items.at(next % items.length)?.focus();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("scroll", away, true);
+    document.addEventListener("keydown", key);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("scroll", away, true);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="menu-pop at" role="menu" aria-label={label} tabIndex={-1} ref={ref} onContextMenu={(e) => e.preventDefault()}>
+      <MenuCtx.Provider value={onClose}>{children}</MenuCtx.Provider>
+    </div>,
+    document.body,
   );
 }
 

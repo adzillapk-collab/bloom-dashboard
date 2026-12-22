@@ -10,13 +10,15 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx scripts/seed.ts",
-    "admin:login": "tsx scripts/admin-login.ts"
+    "admin:login": "tsx scripts/admin-login.ts",
+    "dev:sample": "node scripts/dev-sample.mjs",
+    "db:sample": "node --env-file=.env.sample node_modules/drizzle-kit/bin.cjs push --force && node --env-file=.env.sample --import tsx scripts/seed.ts && node --env-file=.env.sample --import tsx scripts/sample.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
     "drizzle-orm": "^0.45.3",
     "lucide-react": "^1.52.0",
-    "next": "^16.4.0",
+    "next": "^16.5.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "server-only": "^0.0.1",

@@ -27,6 +27,11 @@ export function isDetailsFile(name: string) {
   return /^creatives?(\s*\(\d+\))?\.(json|txt)$/i.test(name.trim());
 }
 
+/** Of a folder's files, newest first: creatives.json, or else any other JSON file, whatever it was called. */
+export function pickDetailsFile<T extends { name: string }>(files: T[]): T | null {
+  return files.find((f) => isDetailsFile(f.name)) ?? files.find((f) => /\.json$/i.test(f.name.trim())) ?? null;
+}
+
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : Array.isArray(v) ? v.map(text).filter(Boolean).join("\n") : "");
 
 /** Reads the file leniently: a bare list or { creatives: [...] }, ```json fences, any key casing. */
