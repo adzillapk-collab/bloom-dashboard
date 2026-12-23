@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { SearchBox } from "@/components/search-box";
 import { requireMember } from "@/lib/session";
-import { countInStage, getClientTree, getClients, getMembers, getNamingOptions, getProjects, getTeam, groupByPartner } from "@/lib/queries";
+import { countInStage, getClientTree, getClients, getMembers, getNamingOptions, getProjects, getSignups, getTeam, groupByPartner } from "@/lib/queries";
 import { isTeamRole } from "@/lib/format";
 import { visibleClientIds } from "@/lib/access";
 import { Logo } from "@/components/ui";
@@ -11,6 +11,7 @@ import { ClientTree, NewMenu, SideNav, UserMenu, type NavItem } from "@/componen
 import { ToastProvider } from "@/components/client";
 import { NewCreativeProvider } from "@/components/new-creative";
 import { ImportDriveProvider, SidePrompt } from "@/components/import-drive";
+import { SignupBell } from "@/components/signup-bell";
 import { NewCampaignProvider } from "@/components/new-campaign";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -18,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const isTeam = isTeamRole(me.role);
   // Partners only get their own clients: nothing else is loaded for them.
   const visible = await visibleClientIds(me);
-  const [inReview, allClients, people, team, naming, campaignList, fullTree] = await Promise.all([
+  const [inReview, allClients, people, team, naming, campaignList, fullTree, signups] = await Promise.all([
     countInStage("review", visible),
     isTeam ? getClients() : Promise.resolve([]),
     getMembers(),
@@ -26,6 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getNamingOptions(),
     isTeam ? getProjects() : Promise.resolve([]),
     getClientTree(),
+    me.role === "admin" ? getSignups() : null,
   ]);
   const pins = ((await cookies()).get("pins")?.value ?? "").split(".").map(Number).filter(Boolean);
   const tree = visible ? fullTree.filter((c) => visible.includes(c.id)) : fullTree;
@@ -68,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   <Logo size={34} />
                   <span className="brand-name">Bloom</span>
                 </Link>
+                {signups && <SignupBell requests={signups} clients={allClients.filter((c) => !c.partnerId).map((c) => ({ id: c.id, name: c.name }))} />}
                 {isTeam && <NewMenu naming={{ angle: naming.angle, hook: naming.hook }} />}
                 {isTeam && <SidePrompt />}
                 <Suspense>

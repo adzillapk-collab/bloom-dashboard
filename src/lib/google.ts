@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 
-/** "Continue with Google", straight from Google (OpenID Connect). Only asks who someone is, not for their files. */
+/** "Continue with Google", straight from Google (OpenID Connect). Only asks for a name and email, not for their files. */
 export const OAUTH_COOKIE = "ch_oauth";
 
 export const googleReady = () => !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
@@ -24,7 +24,7 @@ export function signInUrl(p: { redirectUri: string; state: string; nonce: string
     client_id: process.env.GOOGLE_CLIENT_ID!,
     redirect_uri: p.redirectUri,
     response_type: "code",
-    scope: "openid email",
+    scope: "openid email profile",
     state: p.state,
     nonce: p.nonce,
     code_challenge: p.challenge,
@@ -35,10 +35,11 @@ export function signInUrl(p: { redirectUri: string; state: string; nonce: string
   return url.toString();
 }
 
-type Claims = { iss?: string; aud?: string; exp?: number; nonce?: string; email?: string; email_verified?: boolean };
+type Claims = { iss?: string; aud?: string; exp?: number; nonce?: string; email?: string; email_verified?: boolean; name?: string };
+export type GooglePerson = { email: string; name: string };
 
-/** Swaps the code for the person's verified email address, or null if anything is off. */
-export async function verifiedEmail(p: { code: string; redirectUri: string; verifier: string; nonce: string }): Promise<string | null> {
+/** Swaps the code for the person's name and verified email address, or null if anything is off. */
+export async function verifiedPerson(p: { code: string; redirectUri: string; verifier: string; nonce: string }): Promise<GooglePerson | null> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -56,7 +57,7 @@ export async function verifiedEmail(p: { code: string; redirectUri: string; veri
     console.error("Google sign-in failed:", res.status, body.error ?? "no id_token");
     return null;
   }
-  return emailFromClaims(readClaims(body.id_token), process.env.GOOGLE_CLIENT_ID!, p.nonce);
+  return personFromClaims(readClaims(body.id_token), process.env.GOOGLE_CLIENT_ID!, p.nonce);
 }
 
 /** The token comes straight from Google over HTTPS, so (per the OpenID spec) its signature needn't be checked again. */
@@ -68,12 +69,15 @@ function readClaims(idToken: string): Claims {
   }
 }
 
-export function emailFromClaims(c: Claims, clientId: string, nonce: string): string | null {
+export function personFromClaims(c: Claims, clientId: string, nonce: string): GooglePerson | null {
   const ok =
     (c.iss === "https://accounts.google.com" || c.iss === "accounts.google.com") &&
     c.aud === clientId &&
     c.nonce === nonce &&
     (c.exp ?? 0) * 1000 > Date.now() &&
     c.email_verified === true;
-  return ok && c.email ? c.email.toLowerCase() : null;
+  // Emails are stored comma separated, so one with a comma or space in it can't be right.
+  if (!ok || !c.email || /[\s,]/.test(c.email)) return null;
+  const email = c.email.toLowerCase();
+  return { email, name: (c.name ?? "").trim().slice(0, 80) || email.split("@")[0] };
 }

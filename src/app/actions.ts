@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activity,
@@ -14,9 +14,11 @@ import {
   namingOptions,
   projects,
   roleEnum,
+  signupRequests,
   statusEnum,
   versions,
   type NamingKind,
+  type Role,
   type Status,
 } from "@/db/schema";
 import { AUTH_COOKIE } from "@/lib/auth";
@@ -28,7 +30,7 @@ import { readDriveFolder, readDriveSource, readDriveText, formatFor, titleFromFi
 import { detailsFor, parseDetails, pickOption, type VideoDetails } from "@/lib/details";
 import { creativeCode, nextVariantLetter } from "@/lib/naming";
 import type { MatchAd } from "@/lib/match";
-import { getClients, getProjects, searchCreatives } from "@/lib/queries";
+import { getClients, getProjects, getSignups, searchCreatives } from "@/lib/queries";
 
 /** `notice` is a follow-up the UI should tell the user about (e.g. "Sent back to Abdul"). */
 export type ActionState = { error?: string; ok?: boolean; notice?: string } | undefined;
@@ -1065,6 +1067,58 @@ export async function updateMember(memberId: number, fd: FormData): Promise<Acti
     .returning();
   // Changing your own email keeps you signed in here.
   if (memberId === me.id) await startSession(saved);
+  refresh();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- people who signed up
+
+async function requireAdmin() {
+  const me = await requireTeam();
+  return me.role === "admin" ? me : null;
+}
+
+/** How many are waiting, for the bell. */
+export async function countSignups() {
+  return (await requireAdmin()) ? (await getSignups()).filter((r) => !r.rejectedAt).length : 0;
+}
+
+/** Lets someone in: "editor", "admin", "media_buyer", "reviewer" (a partner) or "client:12" (that client's own login). */
+export async function approveSignup(requestId: number, access: string): Promise<ActionState> {
+  if (!(await requireAdmin())) return ADMIN_ONLY;
+  const [r] = await db.select().from(signupRequests).where(and(eq(signupRequests.id, requestId), isNull(signupRequests.rejectedAt)));
+  if (!r) return { error: "Someone already answered this one. Reload to see." };
+  const [taken] = await db.select({ name: members.name }).from(members).where(hasEmail(r.email));
+  if (taken) return { error: `${taken.name} already uses ${r.email}.` };
+
+  const clientId = Number(access.match(/^client:(\d+)$/)?.[1]) || null;
+  if (clientId) {
+    // Only a direct client has a login, and everyone there shares it.
+    const [client] = await db.select().from(clients).where(and(eq(clients.id, clientId), isNull(clients.partnerId), eq(clients.archived, false)));
+    if (!client) return { error: "That client can't have a login." };
+    const [login] = await db.select().from(members).where(and(eq(members.clientId, clientId), eq(members.role, "client")));
+    if (login) await db.update(members).set({ email: [...splitEmails(login.email), r.email].join(","), active: true }).where(eq(members.id, login.id));
+    else await db.insert(members).values({ name: client.name, role: "client", clientId, email: r.email, color: "#0f766e" });
+  } else {
+    const color = { editor: "#6366f1", media_buyer: "#059669", admin: "#2563eb", reviewer: "#d97706" }[access];
+    if (!color) return { error: "Pick who they are first." };
+    await db.insert(members).values({ name: r.name, role: access as Role, email: r.email, color });
+  }
+  await db.delete(signupRequests).where(eq(signupRequests.id, r.id));
+  refresh();
+  return { ok: true };
+}
+
+export async function rejectSignup(requestId: number): Promise<ActionState> {
+  if (!(await requireAdmin())) return ADMIN_ONLY;
+  await db.update(signupRequests).set({ rejectedAt: new Date() }).where(eq(signupRequests.id, requestId));
+  refresh();
+  return { ok: true };
+}
+
+export async function restoreSignup(requestId: number): Promise<ActionState> {
+  if (!(await requireAdmin())) return ADMIN_ONLY;
+  await db.update(signupRequests).set({ rejectedAt: null }).where(eq(signupRequests.id, requestId));
   refresh();
   return { ok: true };
 }

@@ -12,7 +12,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/logout" || pathname.startsWith("/auth/")) return NextResponse.next();
   const session = await readSession(request.cookies.get(AUTH_COOKIE)?.value);
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname === "/signup") {
     return session ? NextResponse.redirect(new URL(HOME[session.scope], request.url)) : NextResponse.next();
   }
   if (!session) {

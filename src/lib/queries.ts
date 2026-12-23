@@ -11,6 +11,7 @@ import {
   members,
   namingOptions,
   projects,
+  signupRequests,
   versions,
   toMember,
   toPerson,
@@ -97,6 +98,15 @@ export const getPartners = cache(async (includeInactive = false) => {
 export async function getTeamPeople(): Promise<Person[]> {
   const rows = await db.select().from(members).where(inArray(members.role, TEAM_ROLES)).orderBy(asc(members.id));
   return rows.map(toPerson);
+}
+
+/** People who signed up, the longest waiting first. Leaves out anyone an admin has since added by hand. */
+export async function getSignups() {
+  return db
+    .select()
+    .from(signupRequests)
+    .where(sql`not exists (select 1 from ${members} where ${signupRequests.email} = any(string_to_array(${members.email}, ',')))`)
+    .orderBy(asc(signupRequests.createdAt));
 }
 
 const allClients = cache(async () => db.select().from(clients).orderBy(asc(clients.name)));

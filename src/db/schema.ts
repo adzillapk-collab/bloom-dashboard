@@ -52,6 +52,17 @@ export const members = pgTable("members", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** People who signed up and aren't members (yet). Approving one adds them as a member and removes this row. */
+export const signupRequests = pgTable("signup_requests", {
+  id: serial("id").primaryKey(),
+  /** Confirmed by Google, lower case. */
+  email: text("email").notNull().unique("signup_requests_email_unique"),
+  name: text("name").notNull(),
+  /** Kept after a no, so signing up again doesn't ask again. */
+  rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const clients = pgTable(
   "clients",
   {
@@ -240,6 +251,7 @@ export const toPerson = (m: MemberRecord): Person => ({ ...toMember(m), email: m
 export type Client = typeof clients.$inferSelect;
 export type Creative = typeof creatives.$inferSelect;
 export type Project = typeof projects.$inferSelect;
+export type SignupRequest = typeof signupRequests.$inferSelect;
 export type Version = typeof versions.$inferSelect;
 export type Comment = typeof comments.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];

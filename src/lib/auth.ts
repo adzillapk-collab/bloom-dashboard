@@ -3,8 +3,10 @@ import type { Role } from "@/db/schema";
 
 export const AUTH_COOKIE = "ch_auth";
 export const SESSION_DAYS = 30;
-/** Why the last sign-in failed, shown once on the sign-in page. A cookie, so no email address ends up in a URL. */
+/** What happened to the last sign-in, shown on the sign-in page. A cookie, so no email address ends up in a URL. */
 export const LOGIN_NOTE_COOKIE = "ch_login_note";
+/** In front of a note that isn't an error, such as "your request is in". */
+export const CALM = "ok:";
 
 /** SKIP_LOGIN=1 opens the tool as the admin without signing in. Only with `npm run dev`; a deployed build ignores it. */
 export const skipLogin = () => process.env.NODE_ENV === "development" && process.env.SKIP_LOGIN === "1";

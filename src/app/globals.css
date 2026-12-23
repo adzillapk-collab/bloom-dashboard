@@ -89,6 +89,12 @@ a { color: inherit; text-decoration: none; }
 .nav .count.mine { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--blue);
                    color: #fff; font-weight: 600; font-size: 11.5px; text-align: center; line-height: 20px; }
 .nav.rail-only { display: none; }
+/* Beside the logo; its own row once the sidebar is narrow. */
+.nav.bell { position: absolute; top: 16px; right: 12px; justify-content: center; width: 36px; padding: 0; border: 0; background: none; cursor: pointer; }
+.nav.bell:hover { background: var(--hover); } .nav.bell.on { background: var(--press); }
+.nav.bell .count { position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; line-height: 17px; }
+.signup { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-1); }
+.signup + .signup { margin-top: 12px; }
 .side-new { margin-bottom: 8px; }
 .side-new .btn { height: 38px; }
 .side-prompt { flex-shrink: 0; margin-bottom: 8px; }
@@ -606,6 +612,7 @@ a.chip:hover { border-color: var(--line-3); color: var(--text); }
   .side-new .btn, .side-prompt { padding: 0; }
   .nav, .me { justify-content: center; padding: 0; } .me { padding: 6px 0; }
   .nav { height: 42px; }
+  .nav.bell { position: relative; inset: auto; flex-shrink: 0; width: 100%; margin-bottom: 6px; }
   .nav .count { display: none; }
   .nav .count.mine { display: block; position: absolute; top: 3px; right: 1px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; line-height: 17px; }
   .nav.rail-only { display: flex; }
@@ -637,7 +644,7 @@ a.chip:hover { border-color: var(--line-3); color: var(--text); }
   .side-new, .side-foot { margin: 0; padding: 0; } .side-new .btn { width: 40px; }
   .side-new .menu-pop { top: auto; bottom: calc(100% + 14px); }
   .side-foot .menu-pop { right: 0; left: auto; bottom: calc(100% + 14px); }
-  .nav { width: 44px; }
+  .nav { width: 44px; } .nav.bell { width: 44px; margin: 0; }
   .top { min-height: 0; padding: 14px 16px 10px; position: static; } .content { padding: 4px 16px 110px; }
   .cols, .cols-3 { grid-template-columns: 1fr; }
   .posts { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }

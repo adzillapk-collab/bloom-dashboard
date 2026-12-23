@@ -30,7 +30,7 @@ Switch with `git switch v1-dark` or `git switch v2-light`, then restart the tool
 
 ## Who gets in, and how
 
-Everyone signs in with **Google**, and only if an admin has added their email. Direct clients can sign in too, to their own small area. Or send them the Drive links instead (**Copy Drive link** on an ad; **Share** on a campaign).
+Everyone signs in with **Google**, and only if an admin has added their email or approved their sign-up. Direct clients can sign in too, to their own small area. Or send them the Drive links instead (**Copy Drive link** on an ad; **Share** on a campaign).
 
 | Role | Can |
 | --- | --- |
@@ -39,6 +39,8 @@ Everyone signs in with **Google**, and only if an admin has added their email. D
 | Media buyer | Add videos, mark approved ads as live, star winners |
 | Partner | Sees only their own clients: comments and approves |
 | Client | Direct clients only. Sees their own videos once we've approved them: approves, or writes what to change. No drafts, internal notes, names or other clients |
+
+**Signing up:** the sign-in page has **Create an account**. That only sends a request: the admin sees it behind the **bell** (top of the sidebar), says who they are (team, partner, or which client) and approves or rejects. Until then they can't open anything. A rejected person can't ask again unless you press **Undo** under Rejected. No email is sent either way.
 
 **A client's login:** add their Google email under the client's **Settings → Client login**. Then **Share → Copy link for (client)** on a campaign, and send it to them. They sign in and land on that campaign, with their other campaigns in the sidebar. **See what they see** in the same menu shows their page. The link only works for them once the tool is online.
 
@@ -49,14 +51,14 @@ For the live site: `npm run admin:login -- https://YOUR-APP.vercel.app` (`AUTH_S
 
 **Sign-in switched off:** with `SKIP_LOGIN=1` in `.env.local`, the tool on your own PC opens straight as the admin. Remove that line and restart to use Google login again. The live site ignores it.
 
-**See it as a partner or client:** with the sample data running (`npm run dev:sample`), open `http://partner.localhost:3000/auth/skip?as=partner` or `http://client.localhost:3000/auth/skip?as=client`. Each address keeps its own sign-in. It never works on the real data.
+**See it as a partner or client:** with the sample data running, sign-in on or off (`npm run dev:sample`), open `http://partner.localhost:3000/auth/skip?as=partner` or `http://client.localhost:3000/auth/skip?as=client`. Each address keeps its own sign-in. It never works on the real data.
 
 ### Google login
 
 Free, and no other service involved. In https://console.cloud.google.com, in the same project as the Drive key:
 
 1. **Google Auth Platform → Get started**: app name "Bloom", your email, audience **External**.
-2. **Audience → Publish app**, so it isn't limited to test users. It only asks for the email address, so Google doesn't have to review it.
+2. **Audience → Publish app**, so it isn't limited to test users. It only asks for the name and email address, so Google doesn't have to review it.
 3. **Clients → Create client → Web application**. Under **Authorised redirect URIs** add:
    - `http://localhost:3000/auth/google/callback`
    - `https://YOUR-APP.vercel.app/auth/google/callback` (once it's online)
