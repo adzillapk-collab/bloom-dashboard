@@ -11,7 +11,7 @@ async function main() {
   if ((await db.select().from(s.clients)).length > 3) return console.log("The sample clients are already there.");
   const team = await db.select().from(s.members);
   const partner = team.find((m) => m.role === "reviewer")!;
-  const admin = team.find((m) => m.role === "admin")!;
+  const admin = team.find((m) => m.isAdmin)!;
   const files = ["1VhMRTOLeqOBa7q8s1o3Vi1nt3rES_TDM", "1OI5ALgQZZtN_SNW6F5rNlvzlef2mai3f", "1vnZhOyv7JJNHcN5GUisFT4l1MP-NRF7E", "13WcBv8d4YK_DpURjLgC1f5bPWHf23Ies"];
   const names = ["Alder Roofing", "Bayside Dental", "Bright Lawn Care", "Cedar & Co Kitchens", "Coastline Pools", "Crown Windows", "Desert Air HVAC", "Evergreen Tree Service", "Falcon Garage Doors", "Granite Works", "Harbor Med Spa", "Ironwood Fencing", "Juniper Flooring", "Lakeview Plumbing", "Maple Movers", "Northstar Solar", "Oakridge Landscaping", "Pinnacle Concrete", "Riverbend Remodeling Group", "Summit Electric", "Willow Skin Clinic"];
   const stages = ["live", "review", "approved", "editing", "live", "revisions", "brief", "live"] as const;

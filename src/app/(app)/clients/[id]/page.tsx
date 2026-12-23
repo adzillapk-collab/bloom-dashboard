@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronRight, ExternalLink, Folder, FolderOpen, Settings } f
 import { deleteClient, setClientArchived } from "@/app/actions";
 import { foldStacks, getClient, getClientEmails, getDeliveredThisWeek, getPartners, getProjects, listCreatives, stacksOf } from "@/lib/queries";
 import { canSeeClient, currentCanSee } from "@/lib/access";
-import { STAGES, isTeamRole, statusesFor } from "@/lib/format";
+import { STAGES, can, isTeamRole, statusesFor } from "@/lib/format";
 import { requireMember } from "@/lib/session";
 import { ClientMark, Due, EmptyState, TopBar, cx } from "@/components/ui";
 import { ActionButton } from "@/components/client";
@@ -54,7 +54,7 @@ export default async function ClientPage({ params, searchParams }: Params) {
     .filter((s) => stage.key === "all" || s.stacks.length > 0);
   // A taste of each campaign when there are several; everything when there's only one.
   const perShelf = sections.length > 1 ? 5 : 40;
-  const allowed = statusesFor(me.role);
+  const allowed = statusesFor(me);
 
   return (
     <>
@@ -169,7 +169,7 @@ export default async function ClientPage({ params, searchParams }: Params) {
             )}
             <ClientForm client={client} email={await getClientEmails(client.id)} partners={await getPartners()} />
             <div className="settings">
-              <div className={cx("s-sec", me.role !== "admin" && "border-b-0")}>
+              <div className={cx("s-sec", !can.manage(me) && "border-b-0")}>
                 <div>
                   <h3>{client.archived ? "Archived" : "Archive"}</h3>
                   <p>
@@ -189,7 +189,7 @@ export default async function ClientPage({ params, searchParams }: Params) {
                   </ActionButton>
                 </div>
               </div>
-              {me.role === "admin" && (
+              {can.manage(me) && (
                 <div className="s-sec border-b-0">
                   <div>
                     <h3>Delete</h3>

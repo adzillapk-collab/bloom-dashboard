@@ -26,37 +26,50 @@ export const STAGES: { key: string; label: string; statuses: Status[] }[] = [
 export const statusLabel = (s: Status) => STATUSES.find((x) => x.key === s)?.label ?? s;
 export const statusTone = (s: Status): Tone => STATUSES.find((x) => x.key === s)?.tone ?? "grey";
 
+/** The job someone does. */
 export const ROLES: { key: Role; label: string; description: string }[] = [
+  { key: "creative_director", label: "Creative director", description: "Uploads and edits ads, and approves direct clients' ads" },
   { key: "editor", label: "Editor", description: "Uploads versions and submits them for review" },
+  { key: "media_buyer", label: "Media buyer", description: "Launches approved ads" },
   { key: "reviewer", label: "Partner", description: "White-label partner: comments on their clients' ads and approves them" },
   { key: "client", label: "Client", description: "Direct client: watches and approves their own videos" },
-  { key: "media_buyer", label: "Media buyer", description: "Launches approved ads" },
-  { key: "admin", label: "Admin", description: "Can do everything, and approves direct clients' ads" },
 ];
 
+/** What someone on the team controls, whatever their job. */
+export const ACCESS = [
+  { key: "standard", label: "Standard", description: "Does what their role does" },
+  { key: "admin", label: "Admin", description: "Can do everything, and manages people, sign-ups and clients" },
+] as const;
+
 /** Our own people. */
-export const TEAM_ROLES: Role[] = ["admin", "editor", "media_buyer"];
+export const TEAM_ROLES: Role[] = ["creative_director", "editor", "media_buyer"];
 export const isTeamRole = (r: Role) => TEAM_ROLES.includes(r);
 
 export const roleLabel = (r: Role) => ROLES.find((x) => x.key === r)?.label ?? r;
 
+type Who = { role: Role; isAdmin: boolean };
+
+/** What a person may do: their role decides it, and admin access on top opens everything. */
 export const can = {
+  /** Admin access: people, sign-ups, deleting clients, answering for a client. Never for partners or clients. */
+  manage: (m: Who) => m.isAdmin && isTeamRole(m.role),
   /** Add ads (new, import, test variants), clients and campaigns. Partners only review. */
-  create: (r: Role) => isTeamRole(r),
-  edit: (r: Role) => r === "admin" || r === "editor",
-  review: (r: Role) => r === "admin" || r === "reviewer",
-  launch: (r: Role) => r === "admin" || r === "media_buyer",
+  create: (m: Who) => isTeamRole(m.role),
+  edit: (m: Who) => can.manage(m) || can.produce(m),
+  /** Approve ads: partners for their own clients, us for direct clients. */
+  review: (m: Who) => can.manage(m) || m.role === "creative_director" || m.role === "reviewer",
+  launch: (m: Who) => can.manage(m) || m.role === "media_buyer",
+  /** Makes the videos, so listed first when picking an editor. Goes by the job, not the access. */
+  produce: (m: Who) => m.role === "creative_director" || m.role === "editor",
 };
 
-/**
- * Which statuses each role may move an ad to from the status menu.
- * The team moves ads through production, the partner approves or sends back, the media buyer launches.
- */
-export function statusesFor(role: Role): Status[] {
-  if (role === "client") return [];
-  if (role === "admin") return ["brief", "editing", "review", "revisions", "approved", "live"];
-  if (role === "reviewer") return ["approved", "revisions"];
-  if (role === "media_buyer") return ["review", "live"];
+/** Which statuses each person may move an ad to from the status menu. */
+export function statusesFor(m: Who): Status[] {
+  if (m.role === "client") return [];
+  if (can.manage(m)) return ["brief", "editing", "review", "revisions", "approved", "live"];
+  if (m.role === "creative_director") return ["brief", "editing", "review", "revisions", "approved"];
+  if (m.role === "reviewer") return ["approved", "revisions"];
+  if (m.role === "media_buyer") return ["review", "live"];
   return ["brief", "editing", "review"];
 }
 

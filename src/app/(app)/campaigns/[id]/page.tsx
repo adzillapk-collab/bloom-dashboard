@@ -38,7 +38,7 @@ export default async function CampaignPage({ params, searchParams }: Params) {
   const updated = Number(sp.updated) || 0;
   const variations = Number(sp.variations) || 0;
   const described = Number(sp.described) || 0;
-  const isTeam = can.create(me.role);
+  const isTeam = can.create(me);
   // A direct client with a login gets a link to Bloom; anyone else gets the Drive links.
   const [all, team, hasLogin] = await Promise.all([listCreatives({ projectId: id }), getMembers(true), isTeam && clientSignsOff(campaign.clientId)]);
   all.sort((a, b) => a.number - b.number || a.variantLetter.localeCompare(b.variantLetter));
@@ -53,7 +53,7 @@ export default async function CampaignPage({ params, searchParams }: Params) {
   const clientPage = `/client/campaigns/${campaign.id}`;
   const origin = await appOrigin();
   const onlyHere = /\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin);
-  const allowed = statusesFor(me.role);
+  const allowed = statusesFor(me);
   // Once the campaign has our folder, the same button picks up new ads and new versions from it.
   const importLabel = campaign.driveFolderUrl ? "Update from Drive" : "Add videos";
   const importOpts = { folderUrl: campaign.driveFolderUrl || undefined, projectId: campaign.id, clientId: campaign.clientId };

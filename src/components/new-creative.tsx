@@ -83,8 +83,8 @@ function NewCreativeForm({
   const [angle, setAngle] = useState("");
   const [hook, setHook] = useState("");
   // Editors first, then admins (the creative director edits too).
-  const editors = team.filter((m) => can.edit(m.role)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
-  const others = team.filter((m) => !can.edit(m.role));
+  const editors = team.filter((m) => can.produce(m)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
+  const others = team.filter((m) => !can.produce(m));
 
   if (clients.length === 0) {
     return <div className="panel-body dim">Add a client first, from the Clients page.</div>;

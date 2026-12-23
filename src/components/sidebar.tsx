@@ -8,7 +8,7 @@ import type { Member } from "@/db/schema";
 import type { TreeClient, TreeGroup } from "@/lib/queries";
 import { logout, setClientArchived } from "@/app/actions";
 import { claudePrompt } from "@/lib/details";
-import { roleLabel } from "@/lib/format";
+import { can, roleLabel } from "@/lib/format";
 import { useActiveClient } from "./active-client";
 import { HoverLink } from "./hover-link";
 import { ContextMenu, Menu, MenuAction, MenuButton, MenuCopy, MenuLine, MenuLink } from "./client";
@@ -274,7 +274,8 @@ export function UserMenu({ me, isTeam }: { me: Member; isTeam: boolean }) {
             <Avatar member={me} size={30} />
             <span className="who min-w-0">
               <b>{me.name}</b>
-              <span className="role">{roleLabel(me.role)}</span>
+              <span className="role">{roleLabel(me.role)}
+                {can.manage(me) && " · Admin"}</span>
             </span>
           </>
         }

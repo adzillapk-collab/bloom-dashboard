@@ -88,7 +88,7 @@ export async function logout() {
 
 export async function createCreative(_: ActionState, fd: FormData): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.create(me.role)) return { error: "Ads are made and added by the team. Start a campaign instead." };
+  if (!can.create(me)) return { error: "Ads are made and added by the team. Start a campaign instead." };
   const clientId = num(fd, "clientId");
   const title = str(fd, "title");
   if (!clientId) return { error: "Pick a client." };
@@ -151,7 +151,7 @@ export async function updateCreative(creativeId: number, _: ActionState, fd: For
 export async function setStatus(creativeId: number, status: Status): Promise<ActionState> {
   const me = await requireMember();
   if (!statusEnum.enumValues.includes(status)) return { error: "Unknown status." };
-  if (!statusesFor(me.role).includes(status)) return { error: `Your role can't move ads to ${statusLabel(status)}.` };
+  if (!statusesFor(me).includes(status)) return { error: `Your role can't move ads to ${statusLabel(status)}.` };
   if (!(await creativeClientFor(me, creativeId))) return { error: "That ad isn't one of yours." };
   const [cur] = await db.select({ status: creatives.status }).from(creatives).where(eq(creatives.id, creativeId));
   // The same approval as the button, so it shows up under Feedback too.
@@ -163,7 +163,7 @@ export async function setStatus(creativeId: number, status: Status): Promise<Act
     if (status === "live") return { error: "The client hasn't approved this one yet." };
   }
   if (status === "client_review") return { error: "Approve the ad and it goes to the client by itself." };
-  if (status === "live" && cur?.status !== "approved" && me.role !== "admin") return { error: "Only approved ads can go live." };
+  if (status === "live" && cur?.status !== "approved" && !can.manage(me)) return { error: "Only approved ads can go live." };
   const now = new Date();
   const v = await latestVersion(creativeId);
   if ((status === "review" || status === "approved" || status === "live") && !v) {
@@ -195,7 +195,7 @@ export async function assignCreative(creativeId: number, assigneeId: number | nu
 
 export async function addVersion(creativeId: number, _: ActionState, fd: FormData): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.edit(me.role)) return { error: "Only editors can upload versions." };
+  if (!can.edit(me)) return { error: "Only editors can upload versions." };
   const driveUrl = str(fd, "driveUrl");
   if (!driveUrl) return { error: "Paste the Google Drive link to the exported video." };
   const [ad] = await db.select({ status: creatives.status }).from(creatives).where(eq(creatives.id, creativeId));
@@ -225,7 +225,7 @@ export async function addVersion(creativeId: number, _: ActionState, fd: FormDat
 
 export async function submitForReview(creativeId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.edit(me.role)) return { error: "Only editors can submit for review." };
+  if (!can.edit(me)) return { error: "Only editors can submit for review." };
   const v = await latestVersion(creativeId);
   if (!v) return { error: "Upload a version first." };
   await db.update(versions).set({ status: "in_review" }).where(eq(versions.id, v.id));
@@ -236,12 +236,12 @@ export async function submitForReview(creativeId: number): Promise<ActionState> 
 }
 
 /**
- * Approve the latest version: a partner for their own clients, our admin for any.
+ * Approve the latest version: a partner for their own clients, our creative director or an admin for any.
  * A direct client who can sign in has the last word, so the admin's approval sends it on to them.
  */
 export async function approveCreative(creativeId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.review(me.role)) return { error: "Only the partner or an admin can approve." };
+  if (!can.review(me)) return { error: "Only the partner, the creative director or an admin can approve." };
   const clientId = await creativeClientFor(me, creativeId);
   if (!clientId) return { error: "That ad isn't one of yours." };
   const [cur] = await db.select({ status: creatives.status }).from(creatives).where(eq(creatives.id, creativeId));
@@ -266,7 +266,7 @@ export async function approveCreative(creativeId: number): Promise<ActionState> 
 /** The client said yes outside Bloom (WhatsApp, a call): the admin records it for them. */
 export async function approveForClient(creativeId: number): Promise<ActionState> {
   const me = await requireTeam();
-  if (me.role !== "admin") return { error: "Only an admin can approve for a client." };
+  if (!can.manage(me)) return { error: "Only an admin can approve for a client." };
   const v = await latestVersion(creativeId);
   if (!v) return { error: "Nothing to approve yet." };
   const [moved] = await db
@@ -283,7 +283,7 @@ export async function approveForClient(creativeId: number): Promise<ActionState>
 
 export async function markLive(creativeId: number, _: ActionState, fd: FormData): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.launch(me.role)) return { error: "Only media buyers can mark ads live." };
+  if (!can.launch(me)) return { error: "Only media buyers can mark ads live." };
   const [cur] = await db.select({ status: creatives.status }).from(creatives).where(eq(creatives.id, creativeId));
   if (cur?.status !== "approved") return { error: "Only approved ads can go live." };
   await touch(creativeId, { status: "live", launchedAt: new Date(), adSetNote: str(fd, "adSetNote") });
@@ -396,7 +396,7 @@ async function handOverFamilies(ids: number[]) {
 /** Delete one ad with its versions and notes, then go back to its campaign (or client). */
 export async function deleteCreative(creativeId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.create(me.role)) return { error: "Only the team can delete ads." };
+  if (!can.create(me)) return { error: "Only the team can delete ads." };
   const [c] = await db.select({ clientId: creatives.clientId, projectId: creatives.projectId }).from(creatives).where(eq(creatives.id, creativeId));
   if (!c) return { error: "That ad no longer exists." };
   await handOverFamilies([creativeId]);
@@ -408,7 +408,7 @@ export async function deleteCreative(creativeId: number): Promise<ActionState> {
 /** Delete a campaign and everything in it: its ads, their versions and notes. */
 export async function deleteCampaign(projectId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (!can.create(me.role)) return { error: "Only the team can delete campaigns. You can archive it instead." };
+  if (!can.create(me)) return { error: "Only the team can delete campaigns. You can archive it instead." };
   const [p] = await db.select({ clientId: projects.clientId, name: projects.name }).from(projects).where(eq(projects.id, projectId));
   if (!p) return { error: "That campaign no longer exists." };
   const ads = (await db.select({ id: creatives.id }).from(creatives).where(eq(creatives.projectId, projectId))).map((r) => r.id);
@@ -928,7 +928,7 @@ export async function toggleCommentResolved(commentId: number) {
 export async function deleteComment(commentId: number) {
   const me = await requireMember();
   const [cm] = await db.select().from(comments).where(eq(comments.id, commentId));
-  if (!cm || (cm.authorId !== me.id && me.role !== "admin")) return;
+  if (!cm || (cm.authorId !== me.id && !can.manage(me))) return;
   if (!(await creativeClientFor(me, cm.creativeId))) return;
   await db.delete(comments).where(eq(comments.id, commentId));
   refresh();
@@ -1008,9 +1008,11 @@ const ADMIN_ONLY = { error: "Only an admin can change the team." };
 
 /** Would this leave nobody who can manage the team? */
 async function isLastAdmin(memberId: number) {
-  const admins = await db.select({ id: members.id }).from(members).where(and(eq(members.role, "admin"), eq(members.active, true)));
+  const admins = await db.select({ id: members.id }).from(members).where(and(eq(members.isAdmin, true), eq(members.active, true)));
   return admins.length === 1 && admins[0].id === memberId;
 }
+
+const wantsAdmin = (fd: FormData) => str(fd, "access") === "admin";
 
 const splitEmails = (s: string | null) => (s ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean);
 
@@ -1035,34 +1037,35 @@ function emailChange(before: string | null, after: string | null) {
 
 export async function addMember(_: ActionState, fd: FormData): Promise<ActionState> {
   const me = await requireTeam();
-  if (me.role !== "admin") return ADMIN_ONLY;
+  if (!can.manage(me)) return ADMIN_ONLY;
   const name = str(fd, "name");
   const role = str(fd, "role") as (typeof roleEnum.enumValues)[number];
   if (!name) return { error: "Name is required." };
   if (!roleEnum.enumValues.includes(role) || !isTeamRole(role)) return { error: "Pick a role." };
   const e = await readEmail(fd, null);
   if ("error" in e) return e;
-  await db.insert(members).values({ name, role, email: e.email, color: str(fd, "color") || "#6366f1" });
+  await db.insert(members).values({ name, role, isAdmin: wantsAdmin(fd), email: e.email, color: str(fd, "color") || "#6366f1" });
   refresh();
   return { ok: true };
 }
 
-/** Name, Google email, role and colour. */
+/** Name, Google email, role, access and colour. */
 export async function updateMember(memberId: number, fd: FormData): Promise<ActionState> {
   const me = await requireTeam();
-  if (me.role !== "admin") return ADMIN_ONLY;
+  if (!can.manage(me)) return ADMIN_ONLY;
   const [m] = await db.select().from(members).where(eq(members.id, memberId));
   if (!m || !isTeamRole(m.role)) return { error: "That person no longer exists." };
   const role = str(fd, "role") as (typeof roleEnum.enumValues)[number];
   const name = str(fd, "name");
   if (!name) return { error: "Name is required." };
   if (!roleEnum.enumValues.includes(role) || !isTeamRole(role)) return { error: "Pick a role." };
-  if (role !== "admin" && (await isLastAdmin(memberId))) return { error: "Keep at least one admin." };
+  const isAdmin = wantsAdmin(fd);
+  if (!isAdmin && (await isLastAdmin(memberId))) return { error: "Keep at least one admin." };
   const e = await readEmail(fd, memberId);
   if ("error" in e) return e;
   const [saved] = await db
     .update(members)
-    .set({ name, role, ...emailChange(m.email, e.email), ...(fd.get("color") ? { color: str(fd, "color") } : {}) })
+    .set({ name, role, isAdmin, ...emailChange(m.email, e.email), ...(fd.get("color") ? { color: str(fd, "color") } : {}) })
     .where(eq(members.id, memberId))
     .returning();
   // Changing your own email keeps you signed in here.
@@ -1075,7 +1078,7 @@ export async function updateMember(memberId: number, fd: FormData): Promise<Acti
 
 async function requireAdmin() {
   const me = await requireTeam();
-  return me.role === "admin" ? me : null;
+  return can.manage(me) ? me : null;
 }
 
 /** How many are waiting, for the bell. */
@@ -1083,15 +1086,15 @@ export async function countSignups() {
   return (await requireAdmin()) ? (await getSignups()).filter((r) => !r.rejectedAt).length : 0;
 }
 
-/** Lets someone in: "editor", "admin", "media_buyer", "reviewer" (a partner) or "client:12" (that client's own login). */
-export async function approveSignup(requestId: number, access: string): Promise<ActionState> {
+/** Lets someone in as a team role, "reviewer" (a partner) or "client:12" (that client's own login). Only our team can get admin access. */
+export async function approveSignup(requestId: number, who: string, admin = false): Promise<ActionState> {
   if (!(await requireAdmin())) return ADMIN_ONLY;
   const [r] = await db.select().from(signupRequests).where(and(eq(signupRequests.id, requestId), isNull(signupRequests.rejectedAt)));
   if (!r) return { error: "Someone already answered this one. Reload to see." };
   const [taken] = await db.select({ name: members.name }).from(members).where(hasEmail(r.email));
   if (taken) return { error: `${taken.name} already uses ${r.email}.` };
 
-  const clientId = Number(access.match(/^client:(\d+)$/)?.[1]) || null;
+  const clientId = Number(who.match(/^client:(\d+)$/)?.[1]) || null;
   if (clientId) {
     // Only a direct client has a login, and everyone there shares it.
     const [client] = await db.select().from(clients).where(and(eq(clients.id, clientId), isNull(clients.partnerId), eq(clients.archived, false)));
@@ -1100,9 +1103,10 @@ export async function approveSignup(requestId: number, access: string): Promise<
     if (login) await db.update(members).set({ email: [...splitEmails(login.email), r.email].join(","), active: true }).where(eq(members.id, login.id));
     else await db.insert(members).values({ name: client.name, role: "client", clientId, email: r.email, color: "#0f766e" });
   } else {
-    const color = { editor: "#6366f1", media_buyer: "#059669", admin: "#2563eb", reviewer: "#d97706" }[access];
+    const color = { editor: "#6366f1", media_buyer: "#059669", creative_director: "#2563eb", reviewer: "#d97706" }[who];
     if (!color) return { error: "Pick who they are first." };
-    await db.insert(members).values({ name: r.name, role: access as Role, email: r.email, color });
+    const role = who as Role;
+    await db.insert(members).values({ name: r.name, role, isAdmin: admin === true && isTeamRole(role), email: r.email, color });
   }
   await db.delete(signupRequests).where(eq(signupRequests.id, r.id));
   refresh();
@@ -1128,7 +1132,7 @@ export async function setMemberActive(memberId: number, active: boolean): Promis
   const [m] = await db.select().from(members).where(eq(members.id, memberId));
   if (!m) return { error: "That person no longer exists." };
   // Anyone on the team can pause a partner; the team itself is the admin's.
-  if (isTeamRole(m.role) && me.role !== "admin") return ADMIN_ONLY;
+  if (isTeamRole(m.role) && !can.manage(me)) return ADMIN_ONLY;
   if (!active && (await isLastAdmin(memberId))) return { error: "Keep at least one admin." };
   await db.update(members).set({ active }).where(eq(members.id, memberId));
   refresh();
@@ -1218,14 +1222,11 @@ export async function quickSearch(query: string): Promise<QuickResults> {
  */
 export async function deleteMember(memberId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (me.role !== "admin") return { error: "Only an admin can delete people. Deactivate them instead." };
+  if (!can.manage(me)) return { error: "Only an admin can delete people. Deactivate them instead." };
   if (memberId === me.id) return { error: "You can't delete yourself. Ask another admin." };
   const [m] = await db.select().from(members).where(eq(members.id, memberId));
   if (!m) return { error: "That person no longer exists." };
-  if (m.role === "admin") {
-    const admins = await db.select({ id: members.id }).from(members).where(and(eq(members.role, "admin"), eq(members.active, true)));
-    if (admins.filter((a) => a.id !== memberId).length === 0) return { error: "Keep at least one admin." };
-  }
+  if (await isLastAdmin(memberId)) return { error: "Keep at least one admin." };
   // Their white-label clients become direct clients (the reference is cleared by the database).
   await db.delete(members).where(eq(members.id, memberId));
   refresh();
@@ -1235,7 +1236,7 @@ export async function deleteMember(memberId: number): Promise<ActionState> {
 /** Removes a client and everything under it: campaigns, ads, versions, notes. Archive keeps them instead. */
 export async function deleteClient(clientId: number): Promise<ActionState> {
   const me = await requireMember();
-  if (me.role !== "admin") return { error: "Only an admin can delete a client. Archive it instead." };
+  if (!can.manage(me)) return { error: "Only an admin can delete a client. Archive it instead." };
   const [c] = await db.select({ name: clients.name }).from(clients).where(eq(clients.id, clientId));
   if (!c) return { error: "That client no longer exists." };
   const ads = (await db.select({ id: creatives.id }).from(creatives).where(eq(creatives.clientId, clientId))).map((r) => r.id);

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { SearchBox } from "@/components/search-box";
 import { requireMember } from "@/lib/session";
 import { countInStage, getClientTree, getClients, getMembers, getNamingOptions, getProjects, getSignups, getTeam, groupByPartner } from "@/lib/queries";
-import { isTeamRole } from "@/lib/format";
+import { can, isTeamRole } from "@/lib/format";
 import { visibleClientIds } from "@/lib/access";
 import { Logo } from "@/components/ui";
 import { ClientTree, NewMenu, SideNav, UserMenu, type NavItem } from "@/components/sidebar";
@@ -27,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getNamingOptions(),
     isTeam ? getProjects() : Promise.resolve([]),
     getClientTree(),
-    me.role === "admin" ? getSignups() : null,
+    can.manage(me) ? getSignups() : null,
   ]);
   const pins = ((await cookies()).get("pins")?.value ?? "").split(".").map(Number).filter(Boolean);
   const tree = visible ? fullTree.filter((c) => visible.includes(c.id)) : fullTree;
@@ -48,7 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const items: NavItem[] = isTeam
     ? [
         { href: "/", label: "Home", icon: "House", match: ["/"] },
-        { href: "/review", label: "Review", icon: "Eye", count: inReview, mine: me.role === "admin" && inReview > 0, match: ["/review", "/feedback"] },
+        { href: "/review", label: "Review", icon: "Eye", count: inReview, mine: can.review(me) && inReview > 0, match: ["/review", "/feedback"] },
         { href: "/search", label: "All ads", icon: "LayoutGrid", match: ["/search", "/board"] },
         { href: "/clients", label: "Clients", icon: "Users", railOnly: true, match: ["/clients", "/campaigns", "/partners"] },
       ]

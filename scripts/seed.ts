@@ -20,9 +20,9 @@ async function main() {
   const team = await db
     .insert(s.members)
     .values([
-      { name: "Abdul Qadir", role: "admin", color: "#2563eb" },
+      { name: "Abdul Qadir", role: "creative_director", isAdmin: true, color: "#2563eb" },
       { name: "Sarah", role: "reviewer", color: "#d97706" },
-      { name: "Azan", role: "media_buyer", color: "#059669" },
+      { name: "Azan", role: "media_buyer", isAdmin: true, color: "#059669" },
     ])
     .returning();
 

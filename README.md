@@ -34,13 +34,15 @@ Everyone signs in with **Google**, and only if an admin has added their email or
 
 | Role | Can |
 | --- | --- |
-| Admin | Everything: manages people, approves direct clients' ads |
+| Creative director | Everything an editor does, and approves direct clients' ads |
 | Editor | Add videos, upload versions, submit for review |
 | Media buyer | Add videos, mark approved ads as live, star winners |
 | Partner | Sees only their own clients: comments and approves |
 | Client | Direct clients only. Sees their own videos once we've approved them: approves, or writes what to change. No drafts, internal notes, names or other clients |
 
-**Signing up:** the sign-in page has **Create an account**. That only sends a request: the admin sees it behind the **bell** (top of the sidebar), says who they are (team, partner, or which client) and approves or rejects. Until then they can't open anything. A rejected person can't ask again unless you press **Undo** under Rejected. No email is sent either way.
+Everyone on the team has a **role** (the job, above) and an **access** level, set separately in Settings. **Standard** does what the role does. **Admin** can do everything, whatever the role: people, sign-ups, deleting clients, approving direct clients' ads. Partners and clients can't be admins.
+
+**Signing up:** the sign-in page has **Create an account**. That only sends a request: the admin sees it behind the **bell** (top of the sidebar), says who they are (a team role with its access, a partner, or which client) and approves or rejects. Until then they can't open anything. A rejected person can't ask again unless you press **Undo** under Rejected. No email is sent either way.
 
 **A client's login:** add their Google email under the client's **Settings → Client login**. Then **Share → Copy link for (client)** on a campaign, and send it to them. They sign in and land on that campaign, with their other campaigns in the sidebar. **See what they see** in the same menu shows their page. The link only works for them once the tool is online.
 

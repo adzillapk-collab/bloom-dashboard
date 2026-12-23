@@ -15,7 +15,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 /** "reviewer" is a white-label partner. "client" is a direct client: they only get the pages under /client. */
-export const roleEnum = pgEnum("role", ["admin", "editor", "reviewer", "media_buyer", "client"]);
+/** The job someone does. What they control on top of that is members.isAdmin. */
+export const roleEnum = pgEnum("role", ["creative_director", "editor", "reviewer", "media_buyer", "client"]);
 
 export const statusEnum = pgEnum("creative_status", [
   "brief",
@@ -41,6 +42,8 @@ export const members = pgTable("members", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   role: roleEnum("role").notNull().default("editor"),
+  /** Admin access, whatever their job. Only means something for our own team (see can.manage). */
+  isAdmin: boolean("is_admin").notNull().default(false),
   color: text("color").notNull().default("#6366f1"),
   active: boolean("active").notNull().default(true),
   /** Role "client" only: whose sign-in this is. One per client; several people can share it by email. */

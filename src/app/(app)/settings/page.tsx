@@ -4,7 +4,7 @@ import { requireTeam } from "@/lib/access";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { googleReady } from "@/lib/google";
-import { ROLES, isTeamRole } from "@/lib/format";
+import { ACCESS, ROLES, can, isTeamRole } from "@/lib/format";
 import { TopBar } from "@/components/ui";
 import { AddMemberForm, MemberRow, NamingGroup } from "./forms";
 
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const me = await requireTeam();
-  const [team, naming] = await Promise.all([me.role === "admin" ? getTeamPeople() : getTeam(true).then((t) => t.map((m) => ({ ...m, email: "" }))), getNamingOptions()]);
+  const [team, naming] = await Promise.all([can.manage(me) ? getTeamPeople() : getTeam(true).then((t) => t.map((m) => ({ ...m, email: "" }))), getNamingOptions()]);
 
   return (
     <>
@@ -25,12 +25,17 @@ export default async function SettingsPage() {
               <p>People sign in with the Google email you add here. Several emails? Separate them with commas.</p>
               <details className="more mt-3">
                 <summary>
-                  <ChevronRight size={15} /> What each role can do
+                  <ChevronRight size={15} /> Roles and access
                 </summary>
                 <ul className="mt-2 space-y-1.5 text-[13px] text-text-3">
                   {ROLES.filter((r) => isTeamRole(r.key)).map((r) => (
                     <li key={r.key}>
                       <span className="text-text">{r.label}</span> {r.description.toLowerCase()}
+                    </li>
+                  ))}
+                  {ACCESS.map((a) => (
+                    <li key={a.key}>
+                      <span className="text-text">{a.label} access:</span> {a.description.toLowerCase()}
                     </li>
                   ))}
                   <li>
@@ -50,9 +55,9 @@ export default async function SettingsPage() {
                 </div>
               )}
               {team.map((m) => (
-                <MemberRow key={m.id} member={m} canManage={me.role === "admin"} isMe={m.id === me.id} />
+                <MemberRow key={m.id} member={m} canManage={can.manage(me)} isMe={m.id === me.id} />
               ))}
-              {me.role === "admin" && (
+              {can.manage(me) && (
                 <div className="pt-3">
                   <AddMemberForm />
                 </div>

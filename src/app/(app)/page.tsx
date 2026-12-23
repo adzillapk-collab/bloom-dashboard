@@ -10,13 +10,15 @@ import { EmptyState } from "@/components/ui";
 import { CampaignCard } from "@/components/campaign-card";
 import { ImportDriveButton } from "@/components/import-drive";
 import { NewCampaignButton } from "@/components/new-campaign";
+import { can } from "@/lib/format";
 
 const RECENT = 6;
 
 /** One sentence on where things stand, the clients that need something, then what was worked on last. */
 export default async function HomePage() {
   const me = await requireTeam();
-  const admin = me.role === "admin";
+  // Approves direct clients' ads, so sees everything there is to review and edit.
+  const lead = can.review(me);
   // Counts, not the ads themselves: this page opens the most, and has to stay quick however many ads there are.
   const [counts, campaigns, approved, team, clients, mine] = await Promise.all([
     getStageCounts(),
@@ -24,19 +26,19 @@ export default async function HomePage() {
     getDeliveredThisWeek(),
     getMembers(),
     getClients(),
-    // Our admin sees all the editing going on; everyone else sees their own share of it.
-    admin ? null : editingFor(me.id),
+    // Whoever leads sees all the editing going on; everyone else sees their own share of it.
+    lead ? null : editingFor(me.id),
   ]);
   const clientOf = new Map(clients.map((c) => [c.id, c]));
-  const nameOf = (role: string) => team.find((m) => m.role === role)?.name ?? "someone";
+  const director = (team.find((m) => m.role === "creative_director") ?? team.find(can.manage))?.name ?? "someone";
   const inStages = (...s: Status[]) => counts.filter((r) => s.includes(r.status));
   const sum = (list: { n: number }[]) => list.reduce((a, r) => a + r.n, 0);
 
-  // The admin approves direct clients' ads; a partner approves their own.
+  // The creative director (or an admin) approves direct clients' ads; a partner approves their own.
   const partnerOf = (clientId: number) => team.find((m) => m.role === "reviewer" && m.id === clientOf.get(clientId)?.partnerId);
   const review = inStages("review");
-  const waiting = admin ? review.filter((r) => partnerOf(r.clientId)) : review;
-  const reviews = admin ? review.filter((r) => !partnerOf(r.clientId)) : review;
+  const waiting = lead ? review.filter((r) => partnerOf(r.clientId)) : review;
+  const reviews = lead ? review.filter((r) => !partnerOf(r.clientId)) : review;
   const ready = inStages("approved");
   const withClients = inStages("client_review");
   const editing = mine ?? inStages("brief", "editing", "revisions");
@@ -46,17 +48,17 @@ export default async function HomePage() {
     const id = n === 1 ? await onlyAdIn(statuses, scope) : null;
     return id ? `/creatives/${id}` : href;
   };
-  const editingHref = editing.length > 0 && editing.every((r) => r.status === "revisions") ? "/review?tab=changes" : admin ? "/board" : "/board?mine=1";
+  const editingHref = editing.length > 0 && editing.every((r) => r.status === "revisions") ? "/review?tab=changes" : lead ? "/board" : "/board?mine=1";
   const [reviewsHref, readyHref, editHref, since] = await Promise.all([
     only(sum(reviews), ["review"], "/review", { clientIds: reviews.map((r) => r.clientId) }),
     only(sum(ready), ["approved"], "/board"),
-    only(sum(editing), ["brief", "editing", "revisions"], editingHref, admin ? {} : { assigneeId: me.id }),
-    admin && waiting.length > 0 ? reviewsWaitingSince() : [],
+    only(sum(editing), ["brief", "editing", "revisions"], editingHref, lead ? {} : { assigneeId: me.id }),
+    lead && waiting.length > 0 ? reviewsWaitingSince() : [],
   ]);
   const glance = [
-    { emoji: "🎬", n: sum(reviews), rest: admin ? "to review" : "in review", href: reviewsHref },
+    { emoji: "🎬", n: sum(reviews), rest: lead ? "to review" : "in review", href: reviewsHref },
     { emoji: "🚀", n: sum(ready), rest: "ready to launch", href: readyHref },
-    { emoji: "✂️", n: sum(editing), rest: admin ? "being edited" : "to edit", href: editHref },
+    { emoji: "✂️", n: sum(editing), rest: lead ? "being edited" : "to edit", href: editHref },
   ];
   // Word by word, since each one comes into focus on its own. A count and its emoji stay together.
   const sentence: ReactNode[] = [
@@ -89,11 +91,11 @@ export default async function HomePage() {
   // Whose review they're waiting for, the longest-waiting ad's first.
   const sinceOf = new Map(since.map((r) => [r.clientId, +new Date(r.since)]));
   const reviewers = [
-    ...new Set([...waiting].sort((a, b) => (sinceOf.get(a.clientId) ?? 0) - (sinceOf.get(b.clientId) ?? 0)).map((r) => partnerOf(r.clientId)?.name ?? nameOf("admin"))),
+    ...new Set([...waiting].sort((a, b) => (sinceOf.get(a.clientId) ?? 0) - (sinceOf.get(b.clientId) ?? 0)).map((r) => partnerOf(r.clientId)?.name ?? director)),
   ].join(" and ");
   const quiet = [
     quota ? `${delivered} of ${quota} ads approved this week` : `${delivered} approved this week`,
-    admin && waiting.length > 0 && `${sum(waiting)} waiting for ${reviewers}`,
+    lead && waiting.length > 0 && `${sum(waiting)} waiting for ${reviewers}`,
     withClients.length > 0 && `${sum(withClients)} waiting for ${withClients.length === 1 ? clientOf.get(withClients[0].clientId)!.name : "clients"}`,
   ].filter(Boolean);
 

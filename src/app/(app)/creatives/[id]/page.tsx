@@ -54,12 +54,12 @@ export default async function CreativePage({ params, searchParams }: Params) {
   const latest = versions[0] ?? null;
   const n = latest?.number ?? 0;
   const editorName = c.assignee?.name ?? "the editor";
-  // Who approves this ad: the client's partner (white label), or our admin for a direct client.
+  // Who approves this ad: the client's partner (white label), or our creative director for a direct client.
   const partner = c.client.partnerId ? team.find((m) => m.id === c.client.partnerId && m.role === "reviewer") : undefined;
-  const reviewerName = (partner ?? team.find((m) => m.role === "admin"))?.name ?? "an admin";
-  const isReviewer = me.role === "reviewer" || (me.role === "admin" && !partner);
+  const reviewerName = (partner ?? team.find((m) => m.role === "creative_director") ?? team.find(can.manage))?.name ?? "an admin";
+  const isReviewer = me.role === "reviewer" || (can.review(me) && !partner);
   const buyerName = team.find((m) => m.role === "media_buyer")?.name ?? "the media buyer";
-  const isEditor = can.edit(me.role);
+  const isEditor = can.edit(me);
   // A direct client with a login approves after our admin does.
   const [campaigns, signsOff, upNext] = await Promise.all([
     isTeam ? getOpenCampaigns(c.clientId) : [],
@@ -101,7 +101,7 @@ export default async function CreativePage({ params, searchParams }: Params) {
       next = <>We approved V{n}. Now it&apos;s waiting for <b>{c.client.name}</b> to approve it.</>;
       break;
     case "approved":
-      next = can.launch(me.role) ? (
+      next = can.launch(me) ? (
         <>Copy the name into Ads Manager, publish, then <b>mark it live</b>.</>
       ) : (
         <>Approved. Waiting for {buyerName} to launch it.</>
@@ -134,7 +134,7 @@ export default async function CreativePage({ params, searchParams }: Params) {
         sub={<Crumbs client={c.client} campaign={c.project} last={c.code} />}
       >
         {isTeam && (c.status === "live" || c.winner) && <WinnerButton id={c.id} winner={c.winner} />}
-        <AdMenu creativeId={c.id} name={c.name} driveUrl={latest?.driveUrl} canDelete={can.create(me.role)} />
+        <AdMenu creativeId={c.id} name={c.name} driveUrl={latest?.driveUrl} canDelete={can.create(me)} />
         {upNext && (
           <ButtonLink href={`/creatives/${upNext.id}`} title={upNext.title}>
             Next to review <span className="dim num">{upNext.waiting}</span> <ArrowRight size={15} />
@@ -182,9 +182,9 @@ export default async function CreativePage({ params, searchParams }: Params) {
                 latestIsDraft={draft}
                 canEdit={isEditor}
                 isReviewer={isReviewer}
-                clientName={isTeam && me.role === "admin" ? c.client.name : undefined}
-                approveFor={me.role === "admin" ? partner?.name : undefined}
-                canLaunch={can.launch(me.role)}
+                clientName={isTeam && can.manage(me) ? c.client.name : undefined}
+                approveFor={can.manage(me) ? partner?.name : undefined}
+                canLaunch={can.launch(me)}
               />
               {c.status === "approved" && isTeam && (
                 <div className="adname mt-3">

@@ -33,7 +33,7 @@ export default async function AllAdsPage({ searchParams }: Params) {
   const ids = await visibleClientIds(me);
   const [hits, allClients] = await Promise.all([searchCreatives({ query: q, limit: LIMIT, clientIds: ids, clientId, show }), getClients()]);
   const clientList = ids ? allClients.filter((c) => ids.includes(c.id)) : allClients;
-  const allowed = statusesFor(me.role);
+  const allowed = statusesFor(me);
   const stacks = foldStacks(hits, await getStacks(hits), !!q);
 
   const href = (next: "winners" | undefined) => {

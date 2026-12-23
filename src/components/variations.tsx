@@ -100,7 +100,7 @@ function PromptBuilder({ original, family, naming, onClose }: { original: Creati
 
 function PlanForm({ original, naming, team, campaigns, onCancel }: { original: CreativeRow; naming: Naming; team: Member[]; campaigns: Campaign[]; onCancel: () => void }) {
   const [state, action] = useActionState(planVariation.bind(null, original.id), undefined);
-  const editors = team.filter((m) => can.edit(m.role)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
+  const editors = team.filter((m) => can.produce(m)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
   const options = (list: string[], current: string) => [...new Set([current, ...list].filter(Boolean))];
   return (
     <form action={action} className="box fields mb-4">

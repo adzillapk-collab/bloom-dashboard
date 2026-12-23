@@ -29,7 +29,7 @@ export default async function ComparePage({ params }: Params) {
   if (detail.creative.parentId) redirect(`/compare/${detail.creative.parentId}`);
   const c = detail.creative;
   const team = isTeamRole(me.role);
-  const allowed = statusesFor(me.role);
+  const allowed = statusesFor(me);
   const family = [...detail.family].sort((a, b) => a.variantLetter.length - b.variantLetter.length || a.variantLetter.localeCompare(b.variantLetter));
   const n = family.length - 1;
 

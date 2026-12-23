@@ -13,7 +13,7 @@ import {
   updateCreative,
   updateDetails,
 } from "@/app/actions";
-import { formatTimestamp, shortDate } from "@/lib/format";
+import { can, formatTimestamp, shortDate } from "@/lib/format";
 import { CopyButton, SubmitButton, Tabs, useActionFeedback, useToast } from "./client";
 import { Ago, Avatar, Button, Field, Input, Select, Textarea, cx } from "./ui";
 import { DrivePlayer } from "./drive-player";
@@ -308,7 +308,7 @@ function Feedback({ creativeId, version, comments, me, sendsBack, privateNotes }
               <button type="button" onClick={() => start(() => toggleCommentResolved(cm.id))}>
                 {cm.resolved ? "Reopen" : "Mark fixed"}
               </button>
-              {(cm.authorId === me.id || me.role === "admin") && (
+              {(cm.authorId === me.id || can.manage(me)) && (
                 <button type="button" onClick={() => start(() => deleteComment(cm.id))}>
                   Delete
                 </button>

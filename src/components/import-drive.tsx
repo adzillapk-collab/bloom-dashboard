@@ -522,7 +522,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
 
 /** Editors first, then admins (the creative director edits too). */
 function editorsOf(team: Member[]) {
-  return team.filter((m) => can.edit(m.role)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
+  return team.filter((m) => can.produce(m)).sort((a, b) => Number(b.role === "editor") - Number(a.role === "editor"));
 }
 
 /** Copies the prompt that makes Claude write creatives.json with the ads. */

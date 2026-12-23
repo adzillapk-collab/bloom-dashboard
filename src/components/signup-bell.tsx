@@ -6,6 +6,7 @@ import { Bell, ChevronRight } from "lucide-react";
 import type { SignupRequest } from "@/db/schema";
 import { approveSignup, countSignups, rejectSignup, restoreSignup } from "@/app/actions";
 import { ActionButton, Drawer, useToast } from "./client";
+import { ACCESS, ROLES, TEAM_ROLES } from "@/lib/format";
 import { Ago, Avatar, Button, EmptyState, Select, cx } from "./ui";
 
 /** The admin's bell: people who signed up and are waiting to be let in. */
@@ -75,7 +76,9 @@ export function SignupBell({ requests, clients }: { requests: SignupRequest[]; c
 
 function Request({ request: r, clients }: { request: SignupRequest; clients: { id: number; name: string }[] }) {
   const toast = useToast();
-  const [access, setAccess] = useState("");
+  const [who, setWho] = useState("");
+  const [access, setAccess] = useState("standard");
+  const onTeam = TEAM_ROLES.some((r) => r === who);
   const [pending, start] = useTransition();
   return (
     <section className="signup" aria-label={r.name}>
@@ -92,12 +95,14 @@ function Request({ request: r, clients }: { request: SignupRequest; clients: { i
         </span>
       </div>
       {/* No default: a client must never get the team's access by accident. */}
-      <Select value={access} onChange={(e) => setAccess(e.target.value)} aria-label={`What ${r.name} gets access to`}>
+      <Select value={who} onChange={(e) => setWho(e.target.value)} aria-label={`Who ${r.name} is`}>
         <option value="">Who are they?</option>
         <optgroup label="Our team, sees everything">
-          <option value="editor">Editor</option>
-          <option value="media_buyer">Media buyer</option>
-          <option value="admin">Admin</option>
+          {ROLES.filter((x) => TEAM_ROLES.includes(x.key)).map((x) => (
+            <option key={x.key} value={x.key}>
+              {x.label}
+            </option>
+          ))}
         </optgroup>
         <optgroup label="Sees only their own clients">
           <option value="reviewer">Partner</option>
@@ -112,13 +117,22 @@ function Request({ request: r, clients }: { request: SignupRequest; clients: { i
           </optgroup>
         )}
       </Select>
+      {onTeam && (
+        <Select value={access} onChange={(e) => setAccess(e.target.value)} aria-label={`${r.name}'s access`}>
+          {ACCESS.map((a) => (
+            <option key={a.key} value={a.key}>
+              {a.label} access
+            </option>
+          ))}
+        </Select>
+      )}
       <div className="flex gap-2">
         <Button
           variant="primary"
-          disabled={!access || pending}
+          disabled={!who || pending}
           onClick={() =>
             start(async () => {
-              const res = await approveSignup(r.id, access);
+              const res = await approveSignup(r.id, who, onTeam && access === "admin");
               if (res?.error) toast(res.error, "err");
               else toast(`${r.name} can sign in now`);
             })

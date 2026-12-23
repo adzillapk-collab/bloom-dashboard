@@ -4,7 +4,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clients, creatives, members, type Member } from "@/db/schema";
-import { isTeamRole } from "./format";
+import { can, isTeamRole } from "./format";
 import { getCurrentMember, requireMember } from "./session";
 
 /**
@@ -48,10 +48,10 @@ export async function currentCanSee(clientId: number | undefined) {
   return !!me && (await canSeeClient(me, clientId));
 }
 
-/** Who gives the approval: the client's partner, or for our direct clients (no active partner) the admin. */
+/** Who gives the approval: the client's partner, or for our direct clients (no active partner) the creative director or an admin. */
 export async function isReviewerFor(me: Member, clientId: number) {
   if (me.role === "reviewer") return canSeeClient(me, clientId);
-  if (me.role !== "admin") return false;
+  if (!can.review(me)) return false;
   const [partner] = await db
     .select({ id: members.id })
     .from(clients)

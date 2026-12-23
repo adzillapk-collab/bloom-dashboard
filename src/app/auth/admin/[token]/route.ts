@@ -10,7 +10,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ token: str
   const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
   const ok = await checkAdminLink((await params).token);
   const [admin] = ok
-    ? await db.select().from(members).where(and(eq(members.role, "admin"), eq(members.active, true))).orderBy(asc(members.id)).limit(1)
+    ? await db.select().from(members).where(and(eq(members.isAdmin, true), eq(members.active, true))).orderBy(asc(members.id)).limit(1)
     : [];
   if (!admin) {
     (await cookies()).set(LOGIN_NOTE_COOKIE, "That emergency link has expired. Run npm run admin:login for a new one.", {
