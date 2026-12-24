@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { MessageSquare, Play, Star, X } from "lucide-react";
+import { MessageSquare, Star } from "lucide-react";
 import type { Status } from "@/db/schema";
 import type { Stack } from "@/lib/queries";
 import { setStatus } from "@/app/actions";
 import { driveThumbnailUrl } from "@/lib/drive";
 import { STATUSES, statusLabel, statusTone } from "@/lib/format";
 import { useToast } from "./client";
-import { DriveFrame } from "./drive-frame";
+import { CardVideo } from "./card-video";
 import { HoverLink } from "./hover-link";
 import { Pick } from "./select-ads";
 import { cx } from "./ui";
@@ -31,75 +31,27 @@ export type AdCardData = {
   stack?: Stack;
 };
 
-/** Only one card plays at a time. */
-const PLAY_EVENT = "ch-card-play";
-
 /** Ad in a campaign grid: play it in place, change its status, or open it for notes. */
 export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
-  const [playing, setPlaying] = useState(false);
-  const hasVideo = !!ad.latestFileId && !ad.latestFileId.startsWith("DEMO");
-
-  useEffect(() => {
-    const stop = (e: Event) => {
-      if ((e as CustomEvent<number>).detail !== ad.id) setPlaying(false);
-    };
-    window.addEventListener(PLAY_EVENT, stop);
-    return () => window.removeEventListener(PLAY_EVENT, stop);
-  }, [ad.id]);
-
   const variations = (ad.stack?.items.length ?? 1) - 1;
 
   return (
     <div className={cx("card", variations > 0 && "stacked")}>
       <Pick ads={[{ id: ad.id, status: ad.status }]} name={ad.title} />
-      <div className="thumb">
-        {playing ? (
-          <>
-            <DriveFrame fileId={ad.latestFileId} title={ad.title} autoPlay />
-            <button type="button" className="thumb-close" onClick={() => setPlaying(false)} aria-label="Stop playing" title="Stop">
-              <X size={14} />
-            </button>
-          </>
-        ) : (
-          <>
-            {hasVideo && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={driveThumbnailUrl(ad.latestFileId, 400)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-            )}
-            {hasVideo ? (
-              <button
-                type="button"
-                className="play"
-                aria-label={`Play ${ad.title}`}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: ad.id }));
-                  setPlaying(true);
-                }}
-              >
-                <span>
-                  <Play size={16} fill="currentColor" className="ml-0.5" />
-                </span>
-              </button>
-            ) : (
-              <HoverLink href={`/creatives/${ad.id}`} className="play dim text-[13px]">
-                No video yet
-              </HoverLink>
-            )}
-            {ad.letter && <span className="letter">{ad.letter}</span>}
-            {ad.versionCount > 1 && <span className="kind">V{ad.versionCount}</span>}
-            {ad.openComments > 0 && (
-              <span className="kind right" title={`${ad.openComments} open note${ad.openComments === 1 ? "" : "s"}`}>
-                <MessageSquare size={11} /> {ad.openComments}
-              </span>
-            )}
-            {ad.winner && (
-              <span className="kind right star" title="Winner">
-                <Star size={13} fill="currentColor" />
-              </span>
-            )}
-          </>
+      <CardVideo id={ad.id} fileId={ad.latestFileId} title={ad.title} href={`/creatives/${ad.id}`}>
+        {ad.letter && <span className="letter">{ad.letter}</span>}
+        {ad.versionCount > 1 && <span className="kind">V{ad.versionCount}</span>}
+        {ad.openComments > 0 && (
+          <span className="kind right" title={`${ad.openComments} open note${ad.openComments === 1 ? "" : "s"}`}>
+            <MessageSquare size={11} /> {ad.openComments}
+          </span>
         )}
-      </div>
+        {ad.winner && (
+          <span className="kind right star" title="Winner">
+            <Star size={13} fill="currentColor" />
+          </span>
+        )}
+      </CardVideo>
       <div className="card-body">
         {/* Stretched over the card: anywhere that isn't the video or a button opens the ad. */}
         <HoverLink href={`/creatives/${ad.id}`} className="card-link">

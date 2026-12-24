@@ -4,9 +4,9 @@ import { ChevronRight, MessageSquare, Play } from "lucide-react";
 import { countInStage, listCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { visibleClientIds } from "@/lib/access";
-import { driveThumbnailUrl } from "@/lib/drive";
 import { Ago, ButtonLink, ClientMark, EmptyState, Thumb, TopBar } from "@/components/ui";
 import { ReviewTabs } from "@/components/review-tabs";
+import { CardVideo } from "@/components/card-video";
 import { HoverLink } from "@/components/hover-link";
 import { Pick, SelectAds, SelectButton } from "@/components/select-ads";
 import { selectRules } from "@/lib/format";
@@ -74,28 +74,19 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                   </div>
                   <div className="posts">
                     {items.map((c) => (
-                      <div key={c.id} className="pickable">
-                      <HoverLink href={`/creatives/${c.id}`} className="card">
-                        <div className="thumb">
-                          {c.latestFileId && !c.latestFileId.startsWith("DEMO") && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={driveThumbnailUrl(c.latestFileId)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                          )}
-                          <span className="play">
-                            <span>
-                              <Play size={18} fill="currentColor" className="ml-0.5" />
-                            </span>
-                          </span>
+                      <div key={c.id} className="card">
+                        <Pick ads={[{ id: c.id, status: c.status }]} name={c.title} />
+                        <CardVideo id={c.id} fileId={c.latestFileId} title={c.title} href={`/creatives/${c.id}`}>
                           {c.versionCount > 1 && <span className="kind">V{c.versionCount}</span>}
-                        </div>
+                        </CardVideo>
                         <div className="card-body">
-                          <div className="card-title">{c.title}</div>
+                          <HoverLink href={`/creatives/${c.id}`} className="card-link">
+                            <div className="card-title">{c.title}</div>
+                          </HoverLink>
                           <div className="card-meta">
                             Sent <Ago date={since(c)} />
                           </div>
                         </div>
-                      </HoverLink>
-                      <Pick ads={[{ id: c.id, status: c.status }]} name={c.title} />
                       </div>
                     ))}
                   </div>

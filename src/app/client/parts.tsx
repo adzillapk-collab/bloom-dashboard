@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { ChevronRight, Folder, Play, X } from "lucide-react";
+import { ChevronRight, Folder, X } from "lucide-react";
 import type { ClientAd, ClientAdState, ClientArea } from "@/lib/client-area";
-import { driveThumbnailUrl } from "@/lib/drive";
 import type { Status } from "@/db/schema";
 import type { Tone } from "@/lib/format";
 import { openFolder } from "@/lib/folders";
 import { FOLDS_COOKIE, VIEW_COOKIE, readFolds } from "@/lib/folds";
+import { CardVideo } from "@/components/card-video";
+import { HoverLink } from "@/components/hover-link";
 import { Fold, Folds } from "@/components/folds";
 import { Pick, SelectAds } from "@/components/select-ads";
 import { FolderTiles, Tile, folderSub } from "@/components/folder-tiles";
@@ -93,28 +94,19 @@ export function VideoGrid({ ads }: { ads: ClientAd[] }) {
       {[...ads]
         .sort((a, b) => order(a) - order(b))
         .map((a) => (
-          <div key={a.id} className="pickable">
-          <Link href={`/client/ads/${a.id}`} className="card">
-            <div className="thumb">
-              {a.fileId && !a.fileId.startsWith("DEMO") && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={driveThumbnailUrl(a.fileId, 400)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-              )}
-              <span className="play">
-                <span>
-                  <Play size={18} fill="currentColor" className="ml-0.5" />
-                </span>
-              </span>
+          <div key={a.id} className="card">
+            <Pick ads={[pickOf(a)]} name={a.title} />
+            <CardVideo id={a.id} fileId={a.fileId} title={a.title} href={`/client/ads/${a.id}`}>
               {a.versionNumber > 1 && <span className="kind">V{a.versionNumber}</span>}
-            </div>
+            </CardVideo>
             <div className="card-body">
-              <div className="card-title">{a.title}</div>
+              <HoverLink href={`/client/ads/${a.id}`} className="card-link">
+                <div className="card-title">{a.title}</div>
+              </HoverLink>
               <div className="card-foot">
                 <ClientState state={a.state} />
               </div>
             </div>
-          </Link>
-          <Pick ads={[pickOf(a)]} name={a.title} />
           </div>
         ))}
     </div>

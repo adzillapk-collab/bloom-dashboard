@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { requireTeam } from "@/lib/access";
 import type { Status } from "@/db/schema";
-import { editingFor, getCampaignCovers, getClientCovers, getClients, getDeliveredThisWeek, getMembers, getProjects, getStageCounts, onlyAdIn, reviewsWaitingSince } from "@/lib/queries";
+import { getCampaignCovers, getClientCovers, getClients, getDeliveredThisWeek, getMembers, getProjects, getStageCounts, onlyAdIn, reviewsWaitingSince, workOf } from "@/lib/queries";
 import { needingAttention, summarizeClients } from "@/lib/client-summary";
 import { ClientCard } from "@/components/client-card";
 import { EmptyState } from "@/components/ui";
@@ -19,6 +19,8 @@ export default async function HomePage() {
   const me = await requireTeam();
   // Approves direct clients' ads, so sees everything there is to review and edit.
   const lead = can.review(me);
+  // Only makes the videos: their sentence is about their own ads, not everyone's.
+  const editor = !lead && can.produce(me);
   // Counts, not the ads themselves: this page opens the most, and has to stay quick however many ads there are.
   const [counts, campaigns, approved, team, clients, mine] = await Promise.all([
     getStageCounts(),
@@ -27,7 +29,7 @@ export default async function HomePage() {
     getMembers(),
     getClients(),
     // Whoever leads sees all the editing going on; everyone else sees their own share of it.
-    lead ? null : editingFor(me.id),
+    lead ? null : workOf(me.id),
   ]);
   const clientOf = new Map(clients.map((c) => [c.id, c]));
   const director = (team.find((m) => m.role === "creative_director") ?? team.find(can.manage))?.name ?? "someone";
@@ -41,7 +43,8 @@ export default async function HomePage() {
   const reviews = lead ? review.filter((r) => !partnerOf(r.clientId)) : review;
   const ready = inStages("approved");
   const withClients = inStages("client_review");
-  const editing = mine ?? inStages("brief", "editing", "revisions");
+  const myOwn = (...s: Status[]) => (mine ?? []).filter((r) => s.includes(r.status));
+  const editing = mine ? myOwn("brief", "editing", "revisions") : inStages("brief", "editing", "revisions");
 
   // The page's opening sentence, one part per stage. A count of one opens that ad.
   const only = async (n: number, statuses: Status[], href: string, scope?: Parameters<typeof onlyAdIn>[1]) => {
@@ -49,13 +52,18 @@ export default async function HomePage() {
     return id ? `/creatives/${id}` : href;
   };
   const editingHref = editing.length > 0 && editing.every((r) => r.status === "revisions") ? "/review?tab=changes" : lead ? "/board" : "/board?mine=1";
+  const own = async (emoji: string, rest: string, ...s: Status[]) => {
+    const n = sum(myOwn(...s));
+    return { emoji, n, rest, href: await only(n, s, "/board?mine=1", { assigneeId: me.id }) };
+  };
+  const forEditor = editor && (await Promise.all([own("💬", "to change", "revisions"), own("✂️", "to edit", "brief", "editing"), own("👀", "in review", "review", "client_review")]));
   const [reviewsHref, readyHref, editHref, since] = await Promise.all([
     only(sum(reviews), ["review"], "/review", { clientIds: reviews.map((r) => r.clientId) }),
     only(sum(ready), ["approved"], "/board"),
     only(sum(editing), ["brief", "editing", "revisions"], editingHref, lead ? {} : { assigneeId: me.id }),
     lead && waiting.length > 0 ? reviewsWaitingSince() : [],
   ]);
-  const glance = [
+  const glance = forEditor || [
     { emoji: "🎬", n: sum(reviews), rest: lead ? "to review" : "in review", href: reviewsHref },
     { emoji: "🚀", n: sum(ready), rest: "ready to launch", href: readyHref },
     { emoji: "✂️", n: sum(editing), rest: lead ? "being edited" : "to edit", href: editHref },

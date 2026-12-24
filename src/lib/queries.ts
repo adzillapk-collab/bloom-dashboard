@@ -308,13 +308,13 @@ export async function onlyAdIn(statuses: Status[], opts: { clientIds?: number[];
   return c?.id ?? null;
 }
 
-/** Someone's own share of the editing, by stage. */
-export async function editingFor(memberId: number) {
+/** Someone's own ads that aren't approved yet, by stage. */
+export async function workOf(memberId: number) {
   return db
     .select({ status: creatives.status, n: sql<number>`count(*)::int` })
     .from(creatives)
     .innerJoin(clients, eq(clients.id, creatives.clientId))
-    .where(and(eq(clients.archived, false), eq(creatives.assigneeId, memberId), inArray(creatives.status, ["brief", "editing", "revisions"])))
+    .where(and(eq(clients.archived, false), eq(creatives.assigneeId, memberId), inArray(creatives.status, ["brief", "editing", "revisions", "review", "client_review"])))
     .groupBy(creatives.status);
 }
 
