@@ -18,6 +18,8 @@ export type ClientAd = {
   title: string;
   state: ClientAdState;
   campaignId: number | null;
+  /** Folder inside the campaign. */
+  folder: string;
   /** The newest version we approved for them. Later ones stay hidden until we approve those too. */
   versionId: number;
   versionNumber: number;
@@ -76,7 +78,7 @@ const stateOf = (s: Status): ClientAdState => (s === "client_review" ? "waiting"
 export const getClientAds = cache(async (clientId: number): Promise<ClientAd[]> => {
   const [rows, all] = await Promise.all([
     db
-      .select({ id: creatives.id, title: creatives.title, status: creatives.status, campaignId: creatives.projectId, format: creatives.format })
+      .select({ id: creatives.id, title: creatives.title, status: creatives.status, campaignId: creatives.projectId, folder: creatives.folder, format: creatives.format })
       .from(creatives)
       .where(eq(creatives.clientId, clientId))
       .orderBy(asc(creatives.number), asc(creatives.variantLetter)),

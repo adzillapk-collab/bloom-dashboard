@@ -1,6 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { pickDetailsFile } from "./details";
+import { folderName, folderPath } from "./folders";
 
 export type DriveVideo = {
   id: string;
@@ -9,16 +10,19 @@ export type DriveVideo = {
   width: number | null;
   height: number | null;
   sizeBytes: number | null;
+  /** Subfolder of the linked folder it's in: "Fire" or "Fire › November". "" when it's directly in it. */
+  folder: string;
+  /** The creatives.json describing it: its own folder's, or else the nearest one above. */
+  detailsFile: DetailsFile | null;
 };
+
+type DetailsFile = { id: string; name: string };
 
 export type DriveFolder = {
   id: string;
   name: string;
+  /** Everything in it and in the folders inside it. */
   videos: DriveVideo[];
-  /** Folders inside it. Not read: open one by adding its link. */
-  subfolders: { id: string; name: string }[];
-  /** The folder's creatives.json (descriptions of the videos), if there is one. */
-  detailsFile: { id: string; name: string } | null;
 };
 
 type ApiFile = {
@@ -61,17 +65,22 @@ async function driveGet<T>(path: string, params: Record<string, string>): Promis
   return body as T;
 }
 
-const toVideo = (f: ApiFile): DriveVideo => ({
+const toVideo = (f: ApiFile, folder: string, detailsFile: DetailsFile | null): DriveVideo => ({
   id: f.id,
   name: f.name,
   durationSec: f.videoMediaMetadata?.durationMillis ? Number(f.videoMediaMetadata.durationMillis) / 1000 : null,
   width: f.videoMediaMetadata?.width ?? null,
   height: f.videoMediaMetadata?.height ?? null,
   sizeBytes: f.size ? Number(f.size) : null,
+  folder,
+  detailsFile,
 });
 
+const FOLDER = "application/vnd.google-apps.folder";
 const FILE_FIELDS = "id,name,mimeType,size,modifiedTime,videoMediaMetadata(durationMillis,width,height)";
 const MAX_LINKS = 50;
+/** Subfolders opened for one link. More than this is a whole drive, not a campaign. */
+const MAX_FOLDERS = 200;
 
 /** Videos to add, from a folder or from loose files. folderId is set only when it's exactly one folder. */
 export type DriveSource = Omit<DriveFolder, "id"> & { folderId: string };
@@ -83,32 +92,72 @@ export async function readDriveSource(pasted: string): Promise<DriveSource> {
   if (ids.length > MAX_LINKS) throw new Error(`That's ${ids.length} links. Paste up to ${MAX_LINKS} at a time, or put the videos in a folder.`);
 
   const files = await Promise.all(ids.map((id) => driveGet<ApiFile>(`files/${id}`, { fields: FILE_FIELDS, supportsAllDrives: "true" })));
-  const isFolder = (f: ApiFile) => f.mimeType === "application/vnd.google-apps.folder";
-  const folders = await Promise.all(files.filter(isFolder).map((f) => readDriveFolder(f.id)));
+  const isFolder = (f: ApiFile) => f.mimeType === FOLDER;
+  const folders = await Promise.all(files.filter(isFolder).map(readDriveFolder));
   const loose = files.filter((f) => !isFolder(f));
-  const detailsFile = pickDetailsFile(loose);
-  const wrong = loose.find((f) => f !== detailsFile && !f.mimeType.startsWith("video/"));
+  const picked = pickDetailsFile(loose);
+  const detailsFile = picked && { id: picked.id, name: picked.name };
+  const wrong = loose.find((f) => f !== picked && !f.mimeType.startsWith("video/"));
   if (wrong) throw new Error(`"${wrong.name}" isn't a video.`);
 
-  const videos = [...folders.flatMap((f) => f.videos), ...loose.filter((f) => f !== detailsFile).map(toVideo)];
+  // A linked creatives.json also describes the videos in a linked folder.
+  const videos = [
+    ...folders.flatMap((f) => f.videos).map((v) => (detailsFile ? { ...v, detailsFile } : v)),
+    ...loose.filter((f) => f !== picked).map((f) => toVideo(f, "", detailsFile)),
+  ].sort((a, b) => Number(!a.folder) - Number(!b.folder));
   return {
     folderId: folders.length === 1 && loose.length === 0 ? folders[0].id : "",
     name: folders.map((f) => f.name).join(" + "),
-    subfolders: folders.flatMap((f) => f.subfolders).filter((f) => !ids.includes(f.id)),
-    detailsFile: detailsFile ? { id: detailsFile.id, name: detailsFile.name } : (folders.find((f) => f.detailsFile)?.detailsFile ?? null),
-    // The same video can be linked and sit in a linked folder.
+    // The same video can be linked and sit in a linked folder: the one that knows its subfolder is kept.
     videos: videos.filter((v, i) => videos.findIndex((x) => x.id === v.id) === i),
   };
 }
 
-/** Videos sitting directly in a shared folder (subfolders are listed, not opened), in name order. */
-export async function readDriveFolder(folderId: string): Promise<DriveFolder> {
+/** Just a folder's name, without reading what's in it. */
+export async function readFolderInfo(folderId: string): Promise<{ id: string; name: string }> {
   const folder = await driveGet<{ id: string; name: string; mimeType: string }>(`files/${folderId}`, {
     fields: "id,name,mimeType",
     supportsAllDrives: "true",
   });
-  if (folder.mimeType !== "application/vnd.google-apps.folder") throw new Error("That link is a file, not a folder.");
+  if (folder.mimeType !== FOLDER) throw new Error("That link is a file, not a folder.");
+  return folder;
+}
 
+/** The videos in a shared folder and in every folder inside it, each folder in name order. */
+async function readDriveFolder(folder: { id: string; name: string }): Promise<DriveFolder> {
+  const videos: DriveVideo[] = [];
+  const seen = new Set([folder.id]);
+  // One level at a time, ten folders at once.
+  let level: { id: string; path: string; details: DetailsFile | null }[] = [{ id: folder.id, path: "", details: null }];
+  while (level.length) {
+    const next: typeof level = [];
+    for (let i = 0; i < level.length; i += 10) {
+      const batch = level.slice(i, i + 10);
+      const lists = await Promise.all(batch.map((f) => listFolder(f.id)));
+      lists.forEach((files, n) => {
+        const { path, details } = batch[n];
+        // Newest wins if there are several ("creatives (1).json" after a re-upload).
+        const own = pickDetailsFile(
+          files.filter((f) => !f.mimeType.startsWith("application/vnd.google-apps")).sort((a, b) => (b.modifiedTime ?? "").localeCompare(a.modifiedTime ?? "")),
+        );
+        const detailsFile = own ? { id: own.id, name: own.name } : details;
+        for (const f of files) {
+          if (f.mimeType.startsWith("video/")) videos.push(toVideo(f, path, detailsFile));
+          else if (f.mimeType === FOLDER && !seen.has(f.id)) {
+            seen.add(f.id);
+            next.push({ id: f.id, path: folderPath(path, folderName(f.name)), details: detailsFile });
+          }
+        }
+      });
+      if (seen.size > MAX_FOLDERS + 1) throw new Error(`"${folder.name}" has more than ${MAX_FOLDERS} folders inside. Paste the link of one campaign's folder.`);
+    }
+    level = next;
+  }
+  return { id: folder.id, name: folder.name, videos };
+}
+
+/** Everything directly in a folder, in name order. */
+async function listFolder(folderId: string): Promise<ApiFile[]> {
   const files: ApiFile[] = [];
   let pageToken = "";
   do {
@@ -125,19 +174,7 @@ export async function readDriveFolder(folderId: string): Promise<DriveFolder> {
     pageToken = page.nextPageToken ?? "";
   } while (pageToken);
 
-  // Newest wins if there are several ("creatives (1).json" after a re-upload).
-  const detailsFile = pickDetailsFile(
-    files.filter((f) => !f.mimeType.startsWith("application/vnd.google-apps")).sort((a, b) => (b.modifiedTime ?? "").localeCompare(a.modifiedTime ?? "")),
-  );
-  return {
-    id: folder.id,
-    name: folder.name,
-    subfolders: files.filter((f) => f.mimeType === "application/vnd.google-apps.folder").map((f) => ({ id: f.id, name: f.name })),
-    detailsFile: detailsFile && { id: detailsFile.id, name: detailsFile.name },
-    videos: files
-      .filter((f) => f.mimeType.startsWith("video/"))
-      .map(toVideo),
-  };
+  return files;
 }
 
 /** Closest standard ad format for a video's dimensions: 1080x1920 -> "9:16". */

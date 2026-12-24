@@ -131,7 +131,7 @@ export default async function CreativePage({ params, searchParams }: Params) {
           </ButtonLink>
         }
         title={c.title}
-        sub={<Crumbs client={c.client} campaign={c.project} last={c.code} />}
+        sub={<Crumbs client={c.client} campaign={c.project} folder={c.folder} last={c.code} />}
       >
         {isTeam && (c.status === "live" || c.winner) && <WinnerButton id={c.id} winner={c.winner} />}
         <AdMenu creativeId={c.id} name={c.name} driveUrl={latest?.driveUrl} canDelete={can.create(me)} />

@@ -34,6 +34,7 @@ const LIST_COLUMNS = {
   id: creatives.id,
   clientId: creatives.clientId,
   projectId: creatives.projectId,
+  folder: creatives.folder,
   number: creatives.number,
   variantLetter: creatives.variantLetter,
   parentId: creatives.parentId,

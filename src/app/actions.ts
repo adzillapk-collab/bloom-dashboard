@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activity,
@@ -26,10 +26,11 @@ import { requireMember, startSession } from "@/lib/session";
 import { clientSignsOff, creativeClientFor, hasEmail, isReviewerFor, requireTeam, visibleClientIds } from "@/lib/access";
 import { can, isTeamRole, statusLabel, statusesFor } from "@/lib/format";
 import { parseDriveFileId, isDriveFolderUrl, parseDriveFolderId, driveFolderUrl, driveViewUrl } from "@/lib/drive";
-import { readDriveFolder, readDriveSource, readDriveText, formatFor, titleFromFileName, type DriveSource, type DriveVideo } from "@/lib/drive-api";
+import { readFolderInfo, readDriveSource, readDriveText, formatFor, titleFromFileName, type DriveSource, type DriveVideo } from "@/lib/drive-api";
 import { detailsFor, parseDetails, pickOption, type VideoDetails } from "@/lib/details";
 import { creativeCode, nextVariantLetter } from "@/lib/naming";
 import type { MatchAd } from "@/lib/match";
+import { folderIn, folderParts, shouldRefile } from "@/lib/folders";
 import { getClients, getProjects, getSignups, searchCreatives } from "@/lib/queries";
 
 /** `notice` is a follow-up the UI should tell the user about (e.g. "Sent back to Abdul"). */
@@ -322,6 +323,7 @@ export async function planVariation(creativeId: number, _: ActionState, fd: Form
   if (!src) return { error: "That ad no longer exists." };
   const rootId = src.parentId ?? src.id;
   const [letter] = await nextLetters(rootId, 1);
+  const projectId = await openCampaign(await projectFor(src.clientId, num(fd, "projectId")));
   const [v] = await db
     .insert(creatives)
     .values({
@@ -329,7 +331,8 @@ export async function planVariation(creativeId: number, _: ActionState, fd: Form
       number: src.number,
       variantLetter: letter,
       parentId: rootId,
-      projectId: await openCampaign(await projectFor(src.clientId, num(fd, "projectId"))),
+      projectId,
+      folder: projectId && projectId === src.projectId ? src.folder : "",
       variantNote,
       title: src.title,
       service: src.service,
@@ -434,22 +437,53 @@ async function projectFor(clientId: number, projectId: number | null) {
   return p?.id ?? null;
 }
 
-/** Descriptions of the videos: what was pasted in, then the folder's creatives.json. A broken one is reported, never fatal. */
-async function sourceDetails(source: DriveSource, pasted: string): Promise<{ list: VideoDetails[]; from: string; error?: string } | null> {
+type SourceDetails = { describe: (v: DriveVideo) => VideoDetails | null; from: string; error?: string };
+
+/**
+ * Descriptions of the videos: what was pasted in, or else each folder's creatives.json (or the nearest one above it).
+ * A broken one is reported, never fatal.
+ */
+async function sourceDetails(source: DriveSource, pasted: string): Promise<SourceDetails | null> {
+  const failed = (e: unknown) => (e instanceof Error ? e.message : "Couldn't read it.");
+  // "AD - 1.mp4" can be in several folders: then a shared file has to say which, as "Fire/AD - 1.mp4".
+  const times = Map.groupBy(source.videos, (v) => v.name.toLowerCase());
+  const find = (v: DriveVideo, list: VideoDetails[], shared: DriveVideo[]) => {
+    const path = folderParts(v.folder).concat(v.name).join("/");
+    if (v.folder) {
+      const exact = list.find((d) => d.file.toLowerCase() === path.toLowerCase());
+      if (exact) return exact;
+    }
+    const twins = times.get(v.name.toLowerCase())!.filter((x) => x.folder !== v.folder && shared.includes(x));
+    return twins.length ? null : detailsFor(v.name, list);
+  };
   if (pasted.trim()) {
     try {
-      return { list: parseDetails(pasted), from: "What you pasted" };
+      const list = parseDetails(pasted);
+      return { describe: (v) => find(v, list, source.videos), from: "What you pasted" };
     } catch (e) {
-      return { list: [], from: "What you pasted", error: e instanceof Error ? e.message : "Couldn't read it." };
+      return { describe: () => null, from: "What you pasted", error: failed(e) };
     }
   }
-  if (!source.detailsFile) return null;
-  try {
-    return { list: parseDetails(await readDriveText(source.detailsFile.id)), from: source.detailsFile.name };
-  } catch (e) {
-    return { list: [], from: source.detailsFile.name, error: e instanceof Error ? e.message : "Couldn't read it." };
-  }
+  const files = [...new Map(source.videos.flatMap((v) => (v.detailsFile ? [[v.detailsFile.id, v.detailsFile] as const] : []))).values()];
+  if (files.length === 0) return null;
+  const lists = new Map<string, VideoDetails[]>();
+  let error: string | undefined;
+  await inTens(files, async (f) => {
+    try {
+      lists.set(f.id, parseDetails(await readDriveText(f.id)));
+    } catch (e) {
+      error = failed(e);
+    }
+  });
+  return {
+    describe: (v) => (v.detailsFile ? find(v, lists.get(v.detailsFile.id) ?? [], source.videos.filter((x) => x.detailsFile?.id === v.detailsFile!.id)) : null),
+    from: files.length === 1 ? files[0].name : `${files.length} description files`,
+    error: error && files.length > 1 ? `one couldn't be read. ${error}` : error,
+  };
 }
+
+/** For a version joined to its ad: is it the ad's newest? */
+const isLatestVersion = sql<boolean>`${versions.number} = (select max(v.number) from versions v where v.creative_id = ${creatives.id})`;
 
 type NamingLists = { hook: string[]; angle: string[] };
 
@@ -484,9 +518,10 @@ export type VideoPreview = {
     /** The one folder these came from, or "" for loose videos. */
     folderId: string;
     name: string;
-    subfolders: { id: string; name: string }[];
-    videos: (DriveVideo & { existing: { creativeId: number; code: string; clientId: number; projectId: number | null } | null })[];
+    videos: (DriveVideo & { existing: { creativeId: number; code: string; clientId: number; projectId: number | null; folder: string; isLatest: boolean } | null })[];
   };
+  /** Every campaign linked to this folder. */
+  mainOf?: number[];
   /** A campaign already linked to this folder, so a re-import adds to it. */
   project?: { id: number; name: string; clientId: number } | null;
   /** The client's ads, so each new file can be a new version or a variation of one. */
@@ -512,6 +547,8 @@ export async function lookupVideos(links: string, pasted: string, clientId?: num
           creativeId: creatives.id,
           clientId: creatives.clientId,
           projectId: creatives.projectId,
+          folder: creatives.folder,
+          isLatest: isLatestVersion,
           number: creatives.number,
           letter: creatives.variantLetter,
           code: clients.code,
@@ -524,23 +561,23 @@ export async function lookupVideos(links: string, pasted: string, clientId?: num
   const byFile = new Map(
     existing.map((e) => [
       e.fileId,
-      { creativeId: e.creativeId, code: creativeCode(e.code, e.number, e.letter), clientId: e.clientId, projectId: e.projectId },
+      { creativeId: e.creativeId, code: creativeCode(e.code, e.number, e.letter), clientId: e.clientId, projectId: e.projectId, folder: e.folder, isLatest: e.isLatest },
     ]),
   );
-  const [project] = source.folderId
+  const linked = source.folderId
     ? await db
         .select({ id: projects.id, name: projects.name, clientId: projects.clientId })
         .from(projects)
         .where(eq(projects.driveFolderId, source.folderId))
         .orderBy(desc(projects.id))
-        .limit(1)
     : [];
+  const project = linked[0];
   // The client picked in the drawer wins; otherwise the client of the campaign this folder belongs to.
   const forClient = clientId ?? project?.clientId;
   const details = await sourceDetails(source, pasted);
   const described: Record<string, { variationOf: string; change: string }> = {};
   for (const v of source.videos) {
-    const d = details && detailsFor(v.name, details.list);
+    const d = details?.describe(v);
     if (d) described[v.id] = { variationOf: d.variationOf, change: d.change };
   }
   return {
@@ -548,10 +585,10 @@ export async function lookupVideos(links: string, pasted: string, clientId?: num
     source: {
       folderId: source.folderId,
       name: source.name,
-      subfolders: source.subfolders,
       videos: source.videos.map((v) => ({ ...v, existing: byFile.get(v.id) ?? null })),
     },
     project: project ?? null,
+    mainOf: linked.map((p) => p.id),
     ads: forClient ? await adsForMatching(forClient, new Set(ids), project?.id ?? null) : [],
   };
 }
@@ -565,7 +602,7 @@ export async function clientAds(clientId: number): Promise<MatchAd[]> {
 /** A client's ads with their latest file, flagging ones whose file has gone from the folder they came from. */
 async function adsForMatching(clientId: number, folderFileIds: Set<string>, folderCampaignId: number | null): Promise<MatchAd[]> {
   const list = await db
-    .select({ id: creatives.id, number: creatives.number, letter: creatives.variantLetter, title: creatives.title, status: creatives.status, projectId: creatives.projectId, parentId: creatives.parentId, code: clients.code })
+    .select({ id: creatives.id, number: creatives.number, letter: creatives.variantLetter, title: creatives.title, status: creatives.status, projectId: creatives.projectId, folder: creatives.folder, parentId: creatives.parentId, code: clients.code })
     .from(creatives)
     .innerJoin(clients, eq(clients.id, creatives.clientId))
     .where(eq(creatives.clientId, clientId))
@@ -587,6 +624,7 @@ async function adsForMatching(clientId: number, folderFileIds: Set<string>, fold
       title: c.title,
       status: c.status,
       projectId: c.projectId,
+      folder: c.folder,
       parentId: c.parentId,
       versionCount: latest?.number ?? 0,
       fileMissing: !!latest && folderCampaignId !== null && c.projectId === folderCampaignId && !folderFileIds.has(latest.fileId),
@@ -618,11 +656,11 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
   if (!client) return { error: "That client no longer exists." };
   const details = await sourceDetails(source, str(fd, "details"));
   const naming = await namingLists();
-  const describe = (v: DriveVideo) => (details ? detailsFor(v.name, details.list) : null);
+  const describe = (v: DriveVideo) => details?.describe(v) ?? null;
 
   const inHub = source.videos.length
     ? await db
-        .select({ fileId: versions.driveFileId, c: creatives })
+        .select({ fileId: versions.driveFileId, isLatest: isLatestVersion, c: creatives })
         .from(versions)
         .innerJoin(creatives, eq(creatives.id, versions.creativeId))
         .where(inArray(versions.driveFileId, source.videos.map((v) => v.id)))
@@ -631,6 +669,32 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
   if (existing.some((r) => r.c.clientId !== clientId)) {
     return { error: "Some ticked videos belong to another client's ads. Untick them or pick that client." };
   }
+
+  // The campaign it's going into, and where in it each video belongs: its Drive subfolder.
+  const originalId = num(fd, "variationOf");
+  const none = str(fd, "projectId") === "none";
+  let projectId = none ? null : await projectFor(clientId, num(fd, "projectId"));
+  const [[campaign], [foldered]] = projectId
+    ? await Promise.all([
+        db.select({ driveFolderId: projects.driveFolderId }).from(projects).where(eq(projects.id, projectId)),
+        db.select({ id: creatives.id }).from(creatives).where(and(eq(creatives.projectId, projectId), ne(creatives.folder, ""))).limit(1),
+      ])
+    : [[], []];
+  const isMain = !!source.folderId && (!campaign || campaign.driveFolderId === source.folderId);
+  const hasFolders = !!foldered && !originalId;
+  const folderFor = (v: DriveVideo) => (none ? "" : folderIn(v.folder, source, { isMain, hasFolders }));
+  /** Put ads in their folders (and in this campaign), one update per folder. */
+  const place = async (list: { id: number; folder: string }[], more: Partial<typeof creatives.$inferInsert> = {}) => {
+    await inTens([...Map.groupBy(list, (x) => x.folder)], ([folder, ads]) =>
+      db.update(creatives).set({ ...more, folder }).where(inArray(creatives.id, ads.map((a) => a.id))),
+    );
+  };
+  // Ads already here follow their newest video when it's been moved, or its folder renamed, in Drive.
+  const refile = inHub.flatMap((r) => {
+    if (!projectId || r.c.projectId !== projectId || !r.isLatest) return [];
+    const folder = folderFor(source.videos.find((v) => v.id === r.fileId)!);
+    return shouldRefile(r.c.folder, folder, isMain) ? [{ id: r.c.id, folder }] : [];
+  });
 
   // Everything is checked before anything is written.
   type Job = { video: DriveVideo; kind: "new" | "version" | "variation"; targetId: number; note: string };
@@ -669,16 +733,19 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
     for (const { id, set } of mine) await db.update(creatives).set(set).where(eq(creatives.id, id));
   });
   const described = toDescribe.length;
+  await place(refile);
+  const sorted = refile.length;
   if (jobs.length === 0 && existing.length === 0) {
+    if (sorted) {
+      refresh();
+      redirect(`/campaigns/${projectId}?sorted=${sorted}${described ? `&described=${described}` : ""}`);
+    }
     if (described === 0) return { error: "Tick at least one video." };
     refresh();
     redirect(`/search?client=${clientId}&described=${described}`);
   }
 
   // Campaign: an existing one, a new one, or none ("none").
-  const originalId = num(fd, "variationOf");
-  const none = str(fd, "projectId") === "none";
-  let projectId = none ? null : await projectFor(clientId, num(fd, "projectId"));
   if (!projectId && !none) {
     const name = str(fd, "projectName") || source.name;
     if (!name) return { error: "Name the new campaign, or pick \"No campaign\"." };
@@ -687,19 +754,27 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
       .values({ clientId, name, driveFolderId: source.folderId, driveFolderUrl: source.folderId ? driveFolderUrl(source.folderId) : "", createdById: me.id })
       .returning();
     projectId = p.id;
-  } else if (projectId && source.folderId && !originalId) {
-    // Remembered for "Update from Drive". A folder of variations doesn't replace the campaign's own folder.
+  } else if (projectId && source.folderId && !originalId && !(hasFolders && campaign?.driveFolderId)) {
+    // Remembered for "Update from Drive". A folder of variations, or one more folder for a campaign with
+    // folders, doesn't replace the campaign's own folder.
     await db
       .update(projects)
       .set({ driveFolderId: source.folderId, driveFolderUrl: driveFolderUrl(source.folderId) })
       .where(eq(projects.id, projectId));
   }
 
-  const toMove = projectId ? [...new Set(existing.filter((r) => r.c.projectId !== projectId).map((r) => r.c.id))] : [];
+  // Two versions of one ad can both be ticked: the newest says which folder.
+  const moving = new Map(
+    existing
+      .filter((r) => projectId && r.c.projectId !== projectId)
+      .sort((a, b) => Number(a.isLatest) - Number(b.isLatest))
+      .map((r) => [r.c.id, folderFor(source.videos.find((v) => v.id === r.fileId)!)]),
+  );
+  const toMove = [...moving.keys()];
   if (jobs.length === 0 && toMove.length === 0) {
-    if (described === 0) return { error: "Those videos are already in this campaign." };
+    if (described === 0 && !sorted) return { error: "Those videos are already in this campaign." };
   } else if (toMove.length) {
-    await db.update(creatives).set({ projectId, updatedAt: new Date() }).where(inArray(creatives.id, toMove));
+    await place([...moving].map(([id, folder]) => ({ id, folder })), { projectId, updatedAt: new Date() });
     await db.insert(activity).values(toMove.map((id) => ({ creativeId: id, actorId: me.id, message: "moved this ad into the campaign" })));
   }
 
@@ -733,6 +808,7 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
         list.map(({ video, values }) => ({
           clientId,
           projectId,
+          folder: folderFor(video),
           title: titleFromFileName(video.name),
           format: formatFor(video.width, video.height, formats),
           status: live ? ("live" as const) : ("review" as const),
@@ -781,6 +857,8 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
             number: root.number,
             variantLetter: letters[i],
             parentId: rootId,
+            // Loose variation videos go next to their original.
+            folder: folderFor(video) || (projectId && root.projectId === projectId ? root.folder : ""),
             variantNote: note || d?.change || "",
             service: root.service,
             angle: root.angle,
@@ -811,7 +889,7 @@ export async function importVideos(_: ActionState, fd: FormData): Promise<Action
   }
 
   const updated = jobs.length - fresh.length - variations.length;
-  const done = Object.entries({ imported: fresh.length, variations: variations.length, updated, moved: toMove.length, described })
+  const done = Object.entries({ imported: fresh.length, variations: variations.length, updated, moved: toMove.length, sorted, described })
     .filter(([, n]) => n)
     .map(([k, n]) => `${k}=${n}`)
     .join("&");
@@ -832,7 +910,7 @@ export async function createCampaign(_: ActionState, fd: FormData): Promise<Acti
   if (!name && footage) {
     // No name given: use the footage folder's name.
     try {
-      name = (await readDriveFolder(parseDriveFolderId(footage))).name;
+      name = (await readFolderInfo(parseDriveFolderId(footage))).name;
     } catch {
       /* fall through to the error below */
     }

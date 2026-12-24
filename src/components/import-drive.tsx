@@ -3,11 +3,12 @@
 import { createContext, useActionState, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, FileText, FolderDown, FolderOpen, Sparkles } from "lucide-react";
+import { ChevronRight, FileText, Folder, FolderDown, FolderOpen, Sparkles } from "lucide-react";
 import type { Member } from "@/db/schema";
 import { clientAds, importVideos, lookupVideos, type VideoPreview } from "@/app/actions";
 import { copyText } from "@/lib/copy";
 import { can, formatTimestamp } from "@/lib/format";
+import { folderIn, shouldRefile } from "@/lib/folders";
 import { suggestTarget } from "@/lib/match";
 import { DETAILS_FILE, claudePrompt } from "@/lib/details";
 import { useActiveClient } from "./active-client";
@@ -134,8 +135,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [state, action] = useActionState(importVideos, undefined);
 
-  /** parent: the folder this one was opened from, so "01/Nov/26" becomes "Roof Washing Ads · 01/Nov/26". */
-  function look(text = links, parent = "") {
+  function look(text = links) {
     if (!text.trim()) return;
     startLook(async () => {
       const res = await lookupVideos(text, pasted, clientId);
@@ -144,7 +144,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
       // Tick everything that isn't in the hub yet.
       setPicked(new Set(res.source.videos.filter((v) => !v.existing).map((v) => v.id)));
       setAsMap({});
-      setProjectName([parent, res.source.name].filter(Boolean).join(" · "));
+      setProjectName(res.source.name);
       if (original || opts.projectId) return;
       if (res.project && data.projects.some((p) => p.id === res.project!.id)) {
         if (res.project.clientId !== clientId) {
@@ -170,6 +170,17 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
   const fresh = source?.videos.filter((v) => !v.existing) ?? [];
   const target = Number(projectId) || null;
 
+  // Subfolders become folders in the campaign. Without a campaign there's nowhere to put them.
+  const isMain = !!source?.folderId && (!target || !!preview?.mainOf?.includes(target));
+  const hasFolders = !original && target !== null && ads.some((a) => a.projectId === target && a.folder);
+  const folderFor = (v: Row) => (projectId === "none" || !source ? "" : folderIn(v.folder, source, { isMain, hasFolders }));
+  const placed = (source?.videos ?? []).map((v) => ({ ...v, folder: folderFor(v) }));
+  // Listed by full path, so nested folders aren't hidden inside each other here.
+  const tree = {
+    folders: [...Map.groupBy(placed.filter((v) => v.folder), (v) => v.folder)].map(([path, items]) => ({ path, items })).sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })),
+    loose: placed.filter((v) => !v.folder),
+  };
+
   // A video already in the hub can be ticked to move its ad into the chosen campaign (never duplicated).
   const inThisProject = (v: Row) => !!v.existing && target !== null && v.existing.projectId === target;
   const selectable = (v: Row) => !v.existing || (projectId !== "none" && !inThisProject(v) && v.existing.clientId === clientId);
@@ -186,7 +197,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
     const code = details?.videos[v.id]?.variationOf;
     const named = code ? ads.find((a) => a.code.toUpperCase() === code) : undefined;
     if (named) return `variation:${named.parentId ?? named.id}`;
-    const match = suggestTarget(v.name, original ? updatable : target ? ads.filter((a) => a.projectId === target) : []);
+    const match = suggestTarget(v.name, original ? updatable : target ? ads.filter((a) => a.projectId === target && a.folder === folderFor(v)) : []);
     const ad = match ? ads.find((a) => a.id === match) : undefined;
     if (ad) return ad.status === "live" ? `variation:${ad.parentId ?? ad.id}` : `version:${ad.id}`;
     return original ? `variation:${original.id}` : "new";
@@ -200,6 +211,8 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
   const newCount = tickedNew.length - updateCount - variationCount;
   const moveCount = ticked.length - tickedNew.length;
   const already = (source?.videos.length ?? 0) - fresh.length;
+  // Ads whose video was moved, or its folder renamed, in Drive.
+  const refileCount = placed.filter((v) => inThisProject(v) && v.existing!.isLatest && shouldRefile(v.existing!.folder, v.folder, isMain)).length;
   // Ads already in the hub that the details will fill in, even if nothing is ticked.
   const describeCount = source?.videos.filter((v) => v.existing && v.existing.clientId === clientId && details?.videos[v.id]).length ?? 0;
 
@@ -209,7 +222,99 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
     updateCount > 0 && plural(updateCount, "new version"),
     moveCount > 0 && `move ${moveCount}`,
   ].filter(Boolean);
-  const submitLabel = parts.length ? `Add ${parts.join(" + ")}`.replace(/^Add move/, "Move") : describeCount > 0 ? `Add details to ${plural(describeCount, "ad")}` : "Add";
+  const submitLabel = parts.length ? `Add ${parts.join(" + ")}`.replace(/^Add move/, "Move") : refileCount > 0 ? `Sort ${plural(refileCount, "ad")} into folders` : describeCount > 0 ? `Add details to ${plural(describeCount, "ad")}` : "Add";
+
+  const row = (v: Row) => (
+    <div key={v.id} className={cx("row !items-start !py-2", !selectable(v) && "opacity-60")}>
+      <input
+        type="checkbox"
+        id={`f-${v.id}`}
+        className="cb mt-0.5"
+        name="fileId"
+        value={v.id}
+        disabled={!selectable(v)}
+        checked={selectable(v) && picked.has(v.id)}
+        onChange={(e) => {
+          const next = new Set(picked);
+          if (e.target.checked) next.add(v.id);
+          else next.delete(v.id);
+          setPicked(next);
+        }}
+      />
+      <span className="min-w-0 flex-1">
+        <label htmlFor={`f-${v.id}`} className="flex min-w-0 cursor-pointer items-center gap-1.5">
+          <span className="truncate text-text">{v.name}</span>
+          {details?.videos[v.id] && (
+            <span title={`Described in ${details.from}`} className="shrink-0 text-green">
+              <FileText size={12} />
+            </span>
+          )}
+        </label>
+        {!v.existing && ads.length > 0 && (
+          <span className="mt-1.5 flex items-center gap-2">
+            <select
+              name={`as_${v.id}`}
+              value={asFor(v)}
+              onChange={(e) => setAsMap((m) => ({ ...m, [v.id]: e.target.value }))}
+              className="select !h-[26px] !w-auto max-w-full !text-[12px]"
+              aria-label={`What ${v.name} is`}
+            >
+              <option value="new">New ad</option>
+              <optgroup label="Variation of">
+                {originals.map((a) => (
+                  <option key={a.id} value={`variation:${a.id}`}>
+                    Variation of {a.code} · {a.title}
+                  </option>
+                ))}
+              </optgroup>
+              {updatable.length > 0 && (
+                <optgroup label="Next version of">
+                  {updatable.map((a) => (
+                    <option key={a.id} value={`version:${a.id}`}>
+                      {a.versionCount ? `V${a.versionCount + 1} of` : "Video for"} {a.code} · {a.title}
+                      {a.status === "revisions" ? " (changes requested)" : a.versionCount ? "" : " (planned)"}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            {!original && asMap[v.id] === undefined && asFor(v) !== "new" && <span className="text-[13px] text-green">Matched</span>}
+          </span>
+        )}
+        {!v.existing && isVariation(v) && picked.has(v.id) && (
+          <Input
+            name={`note_${v.id}`}
+            value={notes[v.id] ?? details?.videos[v.id]?.change ?? ""}
+            onChange={(e) => setNotes((m) => ({ ...m, [v.id]: e.target.value }))}
+            placeholder="What's different? e.g. New hook"
+            aria-label={`What's different in ${v.name}`}
+            className="mt-1.5 !h-[28px] !text-[12px]"
+          />
+        )}
+        {v.existing && (
+          <span className="dim block text-[13px]">
+            {v.existing.clientId !== clientId
+              ? "Already in Bloom under another client"
+              : inThisProject(v)
+                ? "Already in this campaign"
+                : selectable(v)
+                  ? "Already in Bloom. Tick to move it into this campaign."
+                  : "Already in Bloom"}
+          </span>
+        )}
+      </span>
+      {v.existing ? (
+        <Link href={`/creatives/${v.existing.creativeId}`} className="shrink-0" onClick={onCancel} title="Open it">
+          <Tag>{v.existing.code}</Tag>
+        </Link>
+      ) : (
+        <span className="dim shrink-0 text-[13px] num">
+          {v.width && v.height ? `${v.width}×${v.height}` : ""}
+          {v.durationSec ? ` · ${formatTimestamp(v.durationSec).replace(/\.\d$/, "")}` : ""}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <form action={action} className="flex min-h-0 flex-1 flex-col">
@@ -284,26 +389,8 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                 <div className="dim mb-3 text-[13px]">
                   {plural(source.videos.length, "video")}
                   {already > 0 && ` · ${already} already in Bloom`}
+                  {tree.folders.length > 0 && ` · ${tree.folders.length === 1 ? "The folder inside becomes a folder" : `The ${tree.folders.length} folders inside become folders`} in the campaign`}
                 </div>
-                {source.subfolders.length > 0 && (
-                  <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px]">
-                    <span className="dim">Open a folder inside:</span>
-                    {source.subfolders.map((f) => (
-                      <Button
-                        key={f.id}
-                        sm
-                        disabled={looking}
-                        onClick={() => {
-                          const url = `https://drive.google.com/drive/folders/${f.id}`;
-                          setLinks(url);
-                          look(url, source.name);
-                        }}
-                      >
-                        <FolderOpen size={12} /> {f.name}
-                      </Button>
-                    ))}
-                  </div>
-                )}
                 {details && (
                   <div className={cx("mb-3 flex items-start gap-2 text-[13px]", details.error && "text-red")}>
                     <FileText size={13} className="mt-0.5 shrink-0" />
@@ -321,102 +408,45 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                 )}
                 {source.videos.length === 0 ? (
                   <div className="emptystate !py-6">
-                    <b>No videos directly in this folder</b>
-                    {source.subfolders.length > 0 ? "They're probably in one of the folders above." : null}
+                    <b>No videos in this folder</b>
+                    Or in any folder inside it.
                   </div>
                 ) : (
-                  <div className="rows">
-                    {source.videos.map((v) => (
-                      <div key={v.id} className={cx("row !items-start !py-2", !selectable(v) && "opacity-60")}>
-                        <input
-                          type="checkbox"
-                          id={`f-${v.id}`}
-                          className="cb mt-0.5"
-                          name="fileId"
-                          value={v.id}
-                          disabled={!selectable(v)}
-                          checked={selectable(v) && picked.has(v.id)}
-                          onChange={(e) => {
-                            const next = new Set(picked);
-                            if (e.target.checked) next.add(v.id);
-                            else next.delete(v.id);
-                            setPicked(next);
-                          }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <label htmlFor={`f-${v.id}`} className="flex min-w-0 cursor-pointer items-center gap-1.5">
-                            <span className="truncate text-text">{v.name}</span>
-                            {details?.videos[v.id] && (
-                              <span title={`Described in ${details.from}`} className="shrink-0 text-green">
-                                <FileText size={12} />
-                              </span>
-                            )}
-                          </label>
-                          {!v.existing && ads.length > 0 && (
-                            <span className="mt-1.5 flex items-center gap-2">
-                              <select
-                                name={`as_${v.id}`}
-                                value={asFor(v)}
-                                onChange={(e) => setAsMap((m) => ({ ...m, [v.id]: e.target.value }))}
-                                className="select !h-[26px] !w-auto max-w-full !text-[12px]"
-                                aria-label={`What ${v.name} is`}
-                              >
-                                <option value="new">New ad</option>
-                                <optgroup label="Variation of">
-                                  {originals.map((a) => (
-                                    <option key={a.id} value={`variation:${a.id}`}>
-                                      Variation of {a.code} · {a.title}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                {updatable.length > 0 && (
-                                  <optgroup label="Next version of">
-                                    {updatable.map((a) => (
-                                      <option key={a.id} value={`version:${a.id}`}>
-                                        {a.versionCount ? `V${a.versionCount + 1} of` : "Video for"} {a.code} · {a.title}
-                                        {a.status === "revisions" ? " (changes requested)" : a.versionCount ? "" : " (planned)"}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                )}
-                              </select>
-                              {!original && asMap[v.id] === undefined && asFor(v) !== "new" && <span className="text-[13px] text-green">Matched</span>}
-                            </span>
-                          )}
-                          {!v.existing && isVariation(v) && picked.has(v.id) && (
-                            <Input
-                              name={`note_${v.id}`}
-                              value={notes[v.id] ?? details?.videos[v.id]?.change ?? ""}
-                              onChange={(e) => setNotes((m) => ({ ...m, [v.id]: e.target.value }))}
-                              placeholder="What's different? e.g. New hook"
-                              aria-label={`What's different in ${v.name}`}
-                              className="mt-1.5 !h-[28px] !text-[12px]"
+                  <div className="rows" key={source.folderId}>
+                    {tree.folders.map((f) => {
+                      const canTick = f.items.filter(selectable);
+                      const on = canTick.filter((v) => picked.has(v.id)).length;
+                      return (
+                        <details key={f.path} className="more imp-folder" open={source.videos.length <= 12}>
+                          <summary className="row">
+                            <input
+                              type="checkbox"
+                              className="cb"
+                              aria-label={`Add everything in ${f.path}`}
+                              disabled={canTick.length === 0}
+                              checked={on > 0 && on === canTick.length}
+                              ref={(el) => {
+                                if (el) el.indeterminate = on > 0 && on < canTick.length;
+                              }}
+                              onChange={(e) => {
+                                const next = new Set(picked);
+                                for (const v of canTick) {
+                                  if (e.target.checked) next.add(v.id);
+                                  else next.delete(v.id);
+                                }
+                                setPicked(next);
+                              }}
                             />
-                          )}
-                          {v.existing && (
-                            <span className="dim block text-[13px]">
-                              {v.existing.clientId !== clientId
-                                ? "Already in Bloom under another client"
-                                : inThisProject(v)
-                                  ? "Already in this campaign"
-                                  : selectable(v)
-                                    ? "Already in Bloom. Tick to move it into this campaign."
-                                    : "Already in Bloom"}
-                            </span>
-                          )}
-                        </span>
-                        {v.existing ? (
-                          <Link href={`/creatives/${v.existing.creativeId}`} className="shrink-0" onClick={onCancel} title="Open it">
-                            <Tag>{v.existing.code}</Tag>
-                          </Link>
-                        ) : (
-                          <span className="dim shrink-0 text-[13px] num">
-                            {v.width && v.height ? `${v.width}×${v.height}` : ""}
-                            {v.durationSec ? ` · ${formatTimestamp(v.durationSec).replace(/\.\d$/, "")}` : ""}
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                            <Folder size={17} className="shelf-ic" aria-hidden />
+                            <b className="min-w-0 flex-1 truncate font-medium text-text">{f.path}</b>
+                            <span className="dim num">{plural(f.items.length, "video")}</span>
+                            <ChevronRight size={15} />
+                          </summary>
+                          <div className="pl-[28px]">{f.items.map(row)}</div>
+                        </details>
+                      );
+                    })}
+                    {tree.loose.map(row)}
                   </div>
                 )}
               </div>
@@ -453,7 +483,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
                         </Select>
                       </Field>
                     )}
-                    <Field label="Campaign" htmlFor="imp-project">
+                    <Field label="Campaign" htmlFor="imp-project" hint={projectId === "none" && source.videos.some((v) => v.folder) ? "Pick a campaign to keep the folders." : undefined}>
                       <Select id="imp-project" name="projectId" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                         <option value="none">No campaign</option>
                         <option value="">New campaign…</option>
@@ -512,7 +542,7 @@ function ImportForm({ data, opts, onCancel }: { data: Data; opts: OpenOpts; onCa
         {state?.error && <span className="err mr-auto">{state.error}</span>}
         {!state?.error && parts.length > 0 && describeCount > 0 && <span className="dim mr-auto text-[13px]">Details added to {describeCount} existing.</span>}
         <Button onClick={onCancel}>Cancel</Button>
-        <SubmitButton pendingText="Adding…" disabled={!source || looking || (ticked.length === 0 && describeCount === 0)}>
+        <SubmitButton pendingText="Adding…" disabled={!source || looking || (ticked.length === 0 && describeCount === 0 && refileCount === 0)}>
           {submitLabel}
         </SubmitButton>
       </div>

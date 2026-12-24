@@ -28,6 +28,8 @@ export type MatchAd = {
   title: string;
   status: string;
   projectId: number | null;
+  /** Folder inside the campaign. */
+  folder: string;
   /** Set on variations: the original. */
   parentId: number | null;
   versionCount: number;

@@ -140,6 +140,8 @@ export const creatives = pgTable(
       .notNull()
       .references(() => clients.id, { onDelete: "cascade" }),
     projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** Folder inside the campaign, from the Drive subfolder it came from: "Fire" or "Fire › November". "" for none. */
+    folder: text("folder").notNull().default(""),
     /** Per-client running number. Variations share their original's number. */
     number: integer("number").notNull(),
     /** "" for an original ad, "B", "C"... for its variations */
