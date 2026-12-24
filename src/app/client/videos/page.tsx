@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { clientArea, pickedClient } from "@/lib/client-area";
 import { EmptyState, TopBar } from "@/components/ui";
-import { CampaignShelves, ClientShell } from "../parts";
+import { CampaignFolds, ClientSelect, ClientShell } from "../parts";
 
 export const metadata: Metadata = { title: "All videos" };
 
@@ -16,7 +16,7 @@ export default async function ClientVideosPage({ searchParams }: { searchParams:
     <ClientShell area={area}>
       <TopBar title="All videos" />
       <div className="content">
-        {area.ads.length ? <CampaignShelves area={area} ads={area.ads} /> : <EmptyState title="No videos to watch yet">They&apos;ll show up here as soon as they&apos;re ready for you.</EmptyState>}
+        {area.ads.length ? <ClientSelect area={area}><CampaignFolds area={area} /></ClientSelect> : <EmptyState title="No videos to watch yet">They&apos;ll show up here as soon as they&apos;re ready for you.</EmptyState>}
       </div>
     </ClientShell>
   );

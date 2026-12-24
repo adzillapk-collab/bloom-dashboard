@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { Play } from "lucide-react";
 import { clientArea, pickedClient } from "@/lib/client-area";
 import { ButtonLink, EmptyState, TopBar, cx } from "@/components/ui";
-import { CampaignShelves, ClientShell } from "./parts";
+import { SelectButton } from "@/components/select-ads";
+import { CampaignShelves, ClientSelect, ClientShell } from "./parts";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -32,6 +33,7 @@ export default async function ClientReviewPage({ searchParams }: { searchParams:
         )}
       </TopBar>
       <div className="content">
+        <ClientSelect key={tab} area={area}>
         <div className="toolbar">
           <div className="seg">
             <Link href={area.link("/client")} className={cx(tab === "waiting" && "on")}>
@@ -41,6 +43,7 @@ export default async function ClientReviewPage({ searchParams }: { searchParams:
               Being changed <span className="n">{changes.length}</span>
             </Link>
           </div>
+          {tab === "waiting" && waiting.length > 1 && <SelectButton className="ml-auto" />}
         </div>
         {shown.length > 0 ? (
           <CampaignShelves area={area} ads={shown} />
@@ -58,6 +61,7 @@ export default async function ClientReviewPage({ searchParams }: { searchParams:
             New videos to watch and approve will show up here.
           </EmptyState>
         )}
+        </ClientSelect>
       </div>
     </ClientShell>
   );

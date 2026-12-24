@@ -1,9 +1,16 @@
 import type { ReactNode } from "react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { ChevronRight, Folder, Play, X } from "lucide-react";
 import type { ClientAd, ClientAdState, ClientArea } from "@/lib/client-area";
 import { driveThumbnailUrl } from "@/lib/drive";
+import type { Status } from "@/db/schema";
 import type { Tone } from "@/lib/format";
+import { openFolder } from "@/lib/folders";
+import { FOLDS_COOKIE, VIEW_COOKIE, readFolds } from "@/lib/folds";
+import { Fold, Folds } from "@/components/folds";
+import { Pick, SelectAds } from "@/components/select-ads";
+import { FolderTiles, Tile, folderSub } from "@/components/folder-tiles";
 import { SideNav, UserMenu } from "@/components/sidebar";
 import { Badge, Logo, cx } from "@/components/ui";
 
@@ -13,6 +20,8 @@ export const STATES: { key: ClientAdState; label: string; tone: Tone }[] = [
   { key: "approved", label: "Approved", tone: "green" },
   { key: "live", label: "Live", tone: "violet" },
 ];
+const STATUS_OF: Record<ClientAdState, Status> = { waiting: "client_review", changes: "revisions", approved: "approved", live: "live" };
+const pickOf = (a: ClientAd) => ({ id: a.id, status: STATUS_OF[a.state], versionId: a.versionId });
 const stateOf = (k: ClientAdState) => STATES.find((s) => s.key === k)!;
 
 export const ClientState = ({ state }: { state: ClientAdState }) => <Badge tone={stateOf(state).tone}>{stateOf(state).label}</Badge>;
@@ -84,7 +93,8 @@ export function VideoGrid({ ads }: { ads: ClientAd[] }) {
       {[...ads]
         .sort((a, b) => order(a) - order(b))
         .map((a) => (
-          <Link key={a.id} href={`/client/ads/${a.id}`} className="card">
+          <div key={a.id} className="pickable">
+          <Link href={`/client/ads/${a.id}`} className="card">
             <div className="thumb">
               {a.fileId && !a.fileId.startsWith("DEMO") && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -104,8 +114,83 @@ export function VideoGrid({ ads }: { ads: ClientAd[] }) {
               </div>
             </div>
           </Link>
+          <Pick ads={[pickOf(a)]} name={a.title} />
+          </div>
         ))}
     </div>
+  );
+}
+
+/** Lets a client tick several videos. Not in our preview: there, nothing can be clicked. */
+export function ClientSelect({ area, children }: { area: ClientArea; children: ReactNode }) {
+  return area.viewer.preview ? children : <SelectAds rules={{ client: true }}>{children}</SelectAds>;
+}
+
+/** A campaign's folders. */
+export function ClientFolders({ folders, href }: { folders: { path: string; name: string; items: ClientAd[] }[]; href: (path: string) => string }) {
+  return (
+    <FolderTiles
+      folders={folders.map((f) => ({
+        href: href(f.path),
+        name: f.name,
+        files: f.items.map((a) => a.fileId),
+        ads: f.items.map(pickOf),
+        sub: folderSub(f.items.length, f.items.filter((a) => a.state === "waiting").length, f.items.filter((a) => a.state === "approved" || a.state === "live").length, "waiting for you"),
+      }))}
+    />
+  );
+}
+
+/** Everything they have: campaigns that fold open to their folders and videos. */
+export async function CampaignFolds({ area }: { area: ClientArea }) {
+  const jar = await cookies();
+  const folds = readFolds(jar.get(FOLDS_COOKIE)?.value);
+  const rest = area.ads.filter((a) => !area.campaigns.some((p) => p.id === a.campaignId));
+  const sections = [
+    ...area.campaigns.map((p) => ({ id: p.id, name: p.name, ads: area.ads.filter((a) => a.campaignId === p.id) })),
+    ...(rest.length ? [{ id: 0, name: area.campaigns.length ? "More videos" : "Videos", ads: rest }] : []),
+  ];
+  return (
+    <Folds grid={jar.get(VIEW_COOKIE)?.value === "grid"} items={sections.map((s, i) => ({ id: s.id, open: folds.get(s.id) ?? i === 0, words: [s.name, ...new Set(s.ads.map((a) => a.folder))].join(" ") }))}>
+      {sections.map((s) => {
+        const { folders, loose } = openFolder(s.ads);
+        const waiting = s.ads.filter((a) => a.state === "waiting").length;
+        const done = s.ads.filter((a) => a.state === "approved" || a.state === "live").length;
+        return (
+          <Fold
+            key={s.id}
+            id={s.id}
+            card={
+              s.id > 0 && (
+                <Tile href={`/client/campaigns/${s.id}`} name={s.name} files={s.ads.map((a) => a.fileId)} sub={folderSub(s.ads.length, waiting, done, "waiting for you")} progress={done / s.ads.length} ads={s.ads.map(pickOf)} />
+              )
+            }
+            head={
+              <>
+                <Folder size={19} className="shelf-ic" aria-hidden />
+                <span className="fold-name">{s.name}</span>
+                <span className="fold-info">
+                  {waiting > 0 && <span className="badge t-amber">{waiting} waiting for you</span>}
+                  <span className="fold-done">
+                    {done} of {s.ads.length} approved
+                  </span>
+                </span>
+              </>
+            }
+            action={
+              s.id > 0 && (
+                <Link href={`/client/campaigns/${s.id}`} className="btn sm" aria-label={`Open ${s.name}`}>
+                  Open
+                </Link>
+              )
+            }
+          >
+            <ClientFolders folders={folders} href={(f) => `/client/campaigns/${s.id}?folder=${encodeURIComponent(f)}`} />
+            {loose.length > 0 && <VideoGrid ads={loose} />}
+          </Fold>
+        );
+      })}
+    </Folds>
   );
 }
 

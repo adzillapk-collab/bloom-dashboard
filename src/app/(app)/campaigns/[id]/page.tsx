@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, ChevronRight, ExternalLink, Eye, Folder, FolderOpen, Link2, Share2, UserPlus } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, ExternalLink, Eye, FolderOpen, Link2, Share2, UserPlus } from "lucide-react";
 import { foldStacks, getMembers, getProject, getStacks, listCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { canSeeClient, clientSignsOff, currentCanSee } from "@/lib/access";
 import { folderParts, folderPath, openFolder } from "@/lib/folders";
-import { STAGES, can, statusesFor } from "@/lib/format";
+import { STAGES, can, selectRules, statusesFor } from "@/lib/format";
 import { ButtonLink, Due, EmptyState, TopBar, cx } from "@/components/ui";
 import { Menu, MenuCopy, MenuLine, MenuLink } from "@/components/client";
 import { driveViewUrl } from "@/lib/drive";
@@ -14,6 +14,8 @@ import { appOrigin } from "@/lib/google";
 import { ImportDriveButton } from "@/components/import-drive";
 import { Crumbs } from "@/components/crumbs";
 import { AdCard } from "@/components/ad-card";
+import { FolderTiles, folderSub } from "@/components/folder-tiles";
+import { SelectAds, SelectButton } from "@/components/select-ads";
 import { CampaignMenu } from "./campaign-menu";
 
 type Params = {
@@ -57,8 +59,6 @@ export default async function CampaignPage({ params, searchParams }: Params) {
   const ads = filter.statuses.length ? all.filter((c) => filter.statuses.includes(c.status)) : all;
   const families = await getStacks(ads);
   const { folders, loose } = openFolder(ads, folder);
-  // A taste of each folder when there are several, like a client's campaigns.
-  const perShelf = folders.length + Number(loose.length > 0) > 1 ? 5 : 40;
   const countFor = (f: (typeof STAGES)[number]) => (f.statuses.length ? all.filter((c) => f.statuses.includes(c.status)).length : all.length);
   // For sending to the client: the whole folder, or just the videos in the current filter.
   const withVideo = ads.filter((c) => c.latestFileId);
@@ -82,11 +82,9 @@ export default async function CampaignPage({ params, searchParams }: Params) {
   ].filter(Boolean);
   const done = all.filter((c) => c.status === "approved" || c.status === "live").length;
 
-  const cards = (list: typeof ads, most = Infinity) => (
+  const cards = (list: typeof ads) => (
     <div className="posts">
-      {foldStacks(list, families)
-        .slice(0, most)
-        .map(({ lead: c, stack }) => (
+      {foldStacks(list, families).map(({ lead: c, stack }) => (
           <AdCard
             key={c.id}
             ad={{
@@ -221,9 +219,9 @@ export default async function CampaignPage({ params, searchParams }: Params) {
               : "They'll show up here when the team adds them."}
           </EmptyState>
         ) : (
-          <>
-            {(filter.key !== "all" || STAGES.filter((f) => f.key !== "all" && countFor(f) > 0).length > 1) && (
-              <div className="toolbar">
+          <SelectAds key={`${folder}|${filter.key}`} rules={selectRules(me)}>
+            <div className="toolbar">
+              {(filter.key !== "all" || STAGES.filter((f) => f.key !== "all" && countFor(f) > 0).length > 1) && (
                 <div className="seg">
                   {STAGES.filter((f) => f.key === "all" || f.key === filter.key || countFor(f) > 0).map((f) => (
                     <Link key={f.key} href={link(folder, f.key)} className={cx(filter.key === f.key && "on")}>
@@ -231,33 +229,26 @@ export default async function CampaignPage({ params, searchParams }: Params) {
                     </Link>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+              <SelectButton className="ml-auto" />
+            </div>
             {ads.length === 0 ? (
               <EmptyState title={`Nothing ${filter.label.toLowerCase()} right now`} />
             ) : (
               <>
-                {folders.map((f) => {
-                  const mine = openFolder(every, f.path).inside;
-                  const n = foldStacks(f.items, families).length;
-                  return (
-                    <section key={f.path} className="shelf">
-                      <div className="shelf-head">
-                        <Folder size={19} className="shelf-ic" aria-hidden />
-                        <h2>
-                          <Link href={link(f.path)}>{f.name}</Link>
-                        </h2>
-                        <Link href={link(f.path)} className="btn sm">
-                          {n > perShelf ? `See all ${n}` : "Open"} <ChevronRight size={14} />
-                        </Link>
-                        <span>
-                          {mine.filter((c) => c.status === "approved" || c.status === "live").length} of {mine.length} approved
-                        </span>
-                      </div>
-                      {cards(f.items, perShelf)}
-                    </section>
-                  );
-                })}
+                {folders.length > 0 && (
+                  <div className="mb-8">
+                    <FolderTiles
+                      folders={folders.map((f) => ({
+                        href: link(f.path),
+                        name: f.name,
+                        files: f.items.map((c) => c.latestFileId),
+                        ads: f.items.map((c) => ({ id: c.id, status: c.status })),
+                        sub: folderSub(f.items.length, f.items.filter((c) => c.status === "review").length, f.items.filter((c) => c.status === "approved" || c.status === "live").length),
+                      }))}
+                    />
+                  </div>
+                )}
                 {folders.length === 0
                   ? cards(loose)
                   : loose.length > 0 && (
@@ -270,7 +261,7 @@ export default async function CampaignPage({ params, searchParams }: Params) {
                     )}
               </>
             )}
-          </>
+          </SelectAds>
         )}
       </div>
     </>

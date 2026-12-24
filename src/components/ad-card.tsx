@@ -10,6 +10,7 @@ import { STATUSES, statusLabel, statusTone } from "@/lib/format";
 import { useToast } from "./client";
 import { DriveFrame } from "./drive-frame";
 import { HoverLink } from "./hover-link";
+import { Pick } from "./select-ads";
 import { cx } from "./ui";
 
 export type AdCardData = {
@@ -50,6 +51,7 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
 
   return (
     <div className={cx("card", variations > 0 && "stacked")}>
+      <Pick ads={[{ id: ad.id, status: ad.status }]} name={ad.title} />
       <div className="thumb">
         {playing ? (
           <>

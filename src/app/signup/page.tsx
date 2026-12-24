@@ -18,7 +18,7 @@ export default function SignupPage() {
           <Logo size={40} />
           <div>
             <div className="brand-name">Bloom</div>
-            <div className="brand-sub">Video ad production</div>
+            <div className="brand-sub">Creative management dashboard</div>
           </div>
         </div>
         <div className="panel">

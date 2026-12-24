@@ -3,7 +3,7 @@
 One place for every video ad we make, for direct clients and for white-label partners' clients.
 Everything is organised **Client → Campaign → Ads**, and each ad keeps its versions and its variations.
 
-- **Add videos**: paste a Drive folder, or just one or two video links. Each video becomes a new ad, the next version of an ad, or a variation of one. Adding the same folder again only brings in what's new. Folders inside it become folders in the campaign (Fire, Water, Roofing), and **Update from Drive** keeps them in step when one is renamed or a video is moved.
+- **Add videos**: paste a Drive folder, or just one or two video links. Each video becomes a new ad, the next version of an ad, or a variation of one. Adding the same folder again only brings in what's new. Folders inside it become folders in the campaign (Fire, Water, Roofing), and **Update from Drive** keeps them in step when one is renamed or a video is moved. A client's page lists their campaigns; click one to fold it open and see its folders. Bloom remembers which ones you left open.
 - **Variations**: made months later, they still sit with the original (`JOHN-0042`, `JOHN-0042-B`, `JOHN-0042-C`). Each ad has a Claude prompt that knows its script, why it works and what was already tried.
 - **Winners**: star the best live ads and note why they work.
 - **All ads**: search everything by code, client, hook or what's in the video.

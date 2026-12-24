@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ChevronRight, Folder, Play } from "lucide-react";
+import { ArrowLeft, Play } from "lucide-react";
 import { clientArea, getClientCampaign } from "@/lib/client-area";
 import { folderParts, folderPath, openFolder } from "@/lib/folders";
+import { SelectButton } from "@/components/select-ads";
 import { ButtonLink, EmptyState, TopBar, cx } from "@/components/ui";
-import { ClientShell, STATES, VideoGrid } from "../../parts";
+import { ClientFolders, ClientSelect, ClientShell, STATES, VideoGrid } from "../../parts";
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ show?: string; folder?: string }> };
 
@@ -59,8 +60,10 @@ export default async function ClientCampaignPage(p: Params) {
         )}
       </TopBar>
       <div className="content">
-        {(state || tabs.length > 1) && (
+        <ClientSelect key={`${folder}|${show}`} area={area}>
+        {all.length > 0 && (
           <div className="toolbar">
+            {(state || tabs.length > 1) && (
             <div className="seg">
               <Link href={link(folder, "")} className={cx(!state && "on")}>
                 All <span className="n">{all.length}</span>
@@ -71,28 +74,22 @@ export default async function ClientCampaignPage(p: Params) {
                 </Link>
               ))}
             </div>
+            )}
+            {waiting.length > 1 && <SelectButton className="ml-auto" />}
           </div>
         )}
-        {folders.map((f) => (
-          <section key={f.path} className="shelf">
-            <div className="shelf-head">
-              <Folder size={19} className="shelf-ic" aria-hidden />
-              <h2>
-                <Link href={link(f.path)}>{f.name}</Link>
-              </h2>
-              <Link href={link(f.path)} className="btn sm">
-                Open <ChevronRight size={14} />
-              </Link>
-            </div>
-            <VideoGrid ads={f.items} />
-          </section>
-        ))}
+        {folders.length > 0 && (
+          <div className="mb-8">
+            <ClientFolders folders={folders} href={(f) => link(f)} />
+          </div>
+        )}
         {folders.length > 0 && loose.length > 0 && (
           <div className="shelf-head">
             <h2>More videos</h2>
           </div>
         )}
         {ads.length ? loose.length > 0 && <VideoGrid ads={loose} /> : <EmptyState title={state ? "Nothing here right now" : "No videos to watch yet"}>{!state && "They'll show up here as soon as they're ready for you."}</EmptyState>}
+        </ClientSelect>
       </div>
     </ClientShell>
   );

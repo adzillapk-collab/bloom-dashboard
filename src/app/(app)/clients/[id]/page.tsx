@@ -1,22 +1,32 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ChevronRight, ExternalLink, Folder, FolderOpen, Settings } from "lucide-react";
+import { ArrowLeft, ExternalLink, Folder, FolderOpen, Settings } from "lucide-react";
 import { deleteClient, setClientArchived } from "@/app/actions";
 import { foldStacks, getClient, getClientEmails, getDeliveredThisWeek, getPartners, getProjects, listCreatives, stacksOf } from "@/lib/queries";
 import { canSeeClient, currentCanSee } from "@/lib/access";
-import { STAGES, can, isTeamRole, statusesFor } from "@/lib/format";
+import { STAGES, can, isTeamRole, selectRules, statusesFor } from "@/lib/format";
+import type { Status } from "@/db/schema";
 import { requireMember } from "@/lib/session";
+import { openFolder } from "@/lib/folders";
+import { FOLDS_COOKIE, VIEW_COOKIE, readFolds } from "@/lib/folds";
 import { ClientMark, Due, EmptyState, TopBar, cx } from "@/components/ui";
 import { ActionButton } from "@/components/client";
 import { ClientForm } from "@/components/client-form";
 import { NewCampaignButton } from "@/components/new-campaign";
 import { ImportDriveButton } from "@/components/import-drive";
 import { AdCard } from "@/components/ad-card";
+import { Fold, Folds } from "@/components/folds";
+import { SelectAds } from "@/components/select-ads";
+import { FolderTiles, Tile, folderSub } from "@/components/folder-tiles";
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; archived?: string; deleted?: string; ads?: string; show?: string }> };
 
 export const dynamic = "force-dynamic";
+
+const pickOf = (c: { id: number; status: Status }) => ({ id: c.id, status: c.status });
+const isDone = (c: { status: string }) => c.status === "approved" || c.status === "live";
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const c = await getClient(Number((await params).id));
@@ -45,15 +55,17 @@ export default async function ClientPage({ params, searchParams }: Params) {
     ...campaigns.map((p) => ({ id: p.id as number | null, campaign: p as (typeof campaigns)[number] | null, all: rows.filter((c) => c.projectId === p.id) })),
     ...(loose.length ? [{ id: null, campaign: null, all: loose }] : []),
   ]
-    .map(({ all, ...s }) => ({
-      ...s,
-      total: all.length,
-      done: all.filter((c) => c.status === "approved" || c.status === "live").length,
-      stacks: foldStacks(shown.filter((c) => all.includes(c)), families),
-    }))
-    .filter((s) => stage.key === "all" || s.stacks.length > 0);
-  // A taste of each campaign when there are several; everything when there's only one.
-  const perShelf = sections.length > 1 ? 5 : 40;
+    .map(({ all, ...s }) => {
+      const { inside, folders, loose } = openFolder(shown.filter((c) => all.includes(c)));
+      return { ...s, total: all.length, done: all.filter(isDone).length, waiting: all.filter((c) => c.status === "review").length, shown: inside.length, inside, folders, stacks: foldStacks(loose, families) };
+    })
+    .filter((s) => stage.key === "all" || s.shown > 0);
+  // The videos outside folders: a taste of each campaign when there are several.
+  const most = sections.length > 1 ? 6 : 40;
+  // As they were left; otherwise only the newest campaign starts open.
+  const jar = await cookies();
+  const folds = readFolds(jar.get(FOLDS_COOKIE)?.value);
+  const showing = stage.key === "all" ? "" : `show=${stage.key}`;
   const allowed = statusesFor(me);
 
   return (
@@ -114,45 +126,101 @@ export default async function ClientPage({ params, searchParams }: Params) {
                 {team ? "Paste a Drive folder and it becomes a campaign." : "They'll show up here when the team starts one."}
               </EmptyState>
             ) : (
-              sections.map((s) => (
-                <section key={s.id ?? "none"} className={cx("shelf", s.campaign?.archived && "opacity-60")}>
-                  <div className="shelf-head">
-                    {s.campaign && <Folder size={19} className="shelf-ic" aria-hidden />}
-                    <h2>{s.campaign ? <Link href={`/campaigns/${s.id}`}>{s.campaign.name}</Link> : "Not in a campaign"}</h2>
-                    {s.campaign && (
-                      <Link href={`/campaigns/${s.id}${stage.key === "all" ? "" : `?show=${stage.key}`}`} className="btn sm">
-                        {s.stacks.length > perShelf ? `See all ${s.stacks.length}` : "Open"} <ChevronRight size={14} />
+              <SelectAds key={stage.key} rules={selectRules(me)}>
+              <Folds
+                grid={jar.get(VIEW_COOKIE)?.value === "grid"}
+                items={sections.map((s, i) => ({
+                  id: s.id ?? 0,
+                  open: folds.get(s.id ?? 0) ?? i === 0,
+                  words: [s.campaign?.name ?? "Not in a campaign", ...new Set(s.folders.flatMap((f) => f.items.map((c) => c.folder)))].join(" "),
+                }))}
+              >
+                {sections.map((s) => (
+                  <Fold
+                    key={s.id ?? 0}
+                    id={s.id ?? 0}
+                    faded={s.campaign?.archived}
+                    card={
+                      s.campaign && (
+                        <Tile
+                          href={`/campaigns/${s.id}${showing && `?${showing}`}`}
+                          name={s.campaign.name}
+                          files={s.inside.map((c) => c.latestFileId)}
+                          sub={s.total === 0 ? "No ads yet" : folderSub(s.total, s.waiting, s.done)}
+                          progress={s.total ? s.done / s.total : 0}
+                          ads={s.inside.map(pickOf)}
+                        />
+                      )
+                    }
+                    head={
+                      <>
+                        <Folder size={19} className="shelf-ic" aria-hidden />
+                        <span className="fold-name">{s.campaign?.name ?? "Not in a campaign"}</span>
+                        <span className="fold-info">
+                          {s.campaign?.archived && <span>Archived</span>}
+                          {s.campaign && <Due due={s.campaign.dueDate} />}
+                          {s.waiting > 0 && <span className="badge t-amber">{s.waiting} in review</span>}
+                          {s.total === 0 ? (
+                            <span>No ads yet</span>
+                          ) : (
+                            <span className="fold-done">
+                              <span className="stagebar" aria-hidden>
+                                <i style={{ width: `${(s.done / s.total) * 100}%` }} />
+                              </span>
+                              {s.done} of {s.total} approved
+                            </span>
+                          )}
+                        </span>
+                      </>
+                    }
+                    action={
+                      s.campaign && (
+                        <Link href={`/campaigns/${s.id}${showing && `?${showing}`}`} className="btn sm" aria-label={`Open ${s.campaign.name}`}>
+                          Open
+                        </Link>
+                      )
+                    }
+                  >
+                    {s.total === 0 && <p className="dim m-0">{team ? "Nothing here yet. Open it to add videos." : "Nothing here yet."}</p>}
+                    <FolderTiles
+                      folders={s.folders.map((f) => ({
+                        href: `/campaigns/${s.id}?folder=${encodeURIComponent(f.path)}${showing && `&${showing}`}`,
+                        name: f.name,
+                        files: f.items.map((c) => c.latestFileId),
+                        ads: f.items.map(pickOf),
+                        sub: folderSub(f.items.length, f.items.filter((c) => c.status === "review").length, f.items.filter(isDone).length),
+                      }))}
+                    />
+                    {s.stacks.length > 0 && (
+                      <div className="posts">
+                        {(s.campaign ? s.stacks.slice(0, most) : s.stacks).map(({ lead: c, stack }) => (
+                          <AdCard
+                            key={c.id}
+                            ad={{
+                              id: c.id,
+                              title: c.title,
+                              status: c.status,
+                              versionCount: c.versionCount,
+                              latestFileId: c.latestFileId,
+                              openComments: c.openComments,
+                              winner: team && c.winner,
+                              meta: c.variantNote ? `Variation: ${c.variantNote}` : c.code,
+                              stack,
+                            }}
+                            allowed={allowed}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {s.campaign && s.stacks.length > most && (
+                      <Link href={`/campaigns/${s.id}${showing && `?${showing}`}`} className="link text-[13.5px]">
+                        See all {s.stacks.length}
                       </Link>
                     )}
-                    <span>
-                      {s.total === 0 ? "No ads yet" : `${s.done} of ${s.total} approved`}
-                      {s.campaign?.archived && " · archived"}
-                    </span>
-                    {s.campaign && <Due due={s.campaign.dueDate} />}
-                  </div>
-                  {s.stacks.length > 0 && (
-                    <div className="posts">
-                      {(s.campaign ? s.stacks.slice(0, perShelf) : s.stacks).map(({ lead: c, stack }) => (
-                        <AdCard
-                          key={c.id}
-                          ad={{
-                            id: c.id,
-                            title: c.title,
-                            status: c.status,
-                            versionCount: c.versionCount,
-                            latestFileId: c.latestFileId,
-                            openComments: c.openComments,
-                            winner: team && c.winner,
-                            meta: c.variantNote ? `Variation: ${c.variantNote}` : c.code,
-                            stack,
-                          }}
-                          allowed={allowed}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
-              ))
+                  </Fold>
+                ))}
+              </Folds>
+              </SelectAds>
             )}
             {team && (
               <Link href={showArchived ? `/clients/${client.id}` : `/clients/${client.id}?archived=1`} className="dim mt-6 inline-block text-[13px] hover:text-text">

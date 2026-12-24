@@ -4,11 +4,12 @@ import { Search as SearchIcon } from "lucide-react";
 import { foldStacks, getClients, getStacks, searchCreatives } from "@/lib/queries";
 import { requireMember } from "@/lib/session";
 import { visibleClientIds } from "@/lib/access";
-import { isTeamRole, statusesFor } from "@/lib/format";
+import { isTeamRole, selectRules, statusesFor } from "@/lib/format";
 import { EmptyState, Input, Select, TopBar, cx } from "@/components/ui";
 import { AutoSubmit } from "@/components/auto-submit";
 import { LibraryViews } from "@/components/library-views";
 import { AdCard } from "@/components/ad-card";
+import { SelectAds, SelectButton } from "@/components/select-ads";
 
 type Search = { q?: string; client?: string; show?: string; imported?: string; variations?: string; updated?: string; described?: string };
 type Params = { searchParams: Promise<Search> };
@@ -97,6 +98,10 @@ export default async function AllAdsPage({ searchParams }: Params) {
             </EmptyState>
           )
         ) : (
+          <SelectAds key={`${q}|${clientId}|${show}`} rules={selectRules(me)}>
+          <div className="mb-3 flex justify-end">
+            <SelectButton />
+          </div>
           <div className="posts">
             {stacks.map(({ lead: c, stack }) => (
               <AdCard
@@ -117,6 +122,7 @@ export default async function AllAdsPage({ searchParams }: Params) {
               />
             ))}
           </div>
+          </SelectAds>
         )}
       </div>
     </>

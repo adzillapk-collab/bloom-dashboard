@@ -8,6 +8,8 @@ import { driveThumbnailUrl } from "@/lib/drive";
 import { Ago, ButtonLink, ClientMark, EmptyState, Thumb, TopBar } from "@/components/ui";
 import { ReviewTabs } from "@/components/review-tabs";
 import { HoverLink } from "@/components/hover-link";
+import { Pick, SelectAds, SelectButton } from "@/components/select-ads";
+import { selectRules } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -47,8 +49,10 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         )}
       </TopBar>
       <div className="content">
+        <SelectAds key={tab} rules={selectRules(me)}>
         <div className="toolbar">
           <ReviewTabs on={tab} waiting={waiting} changes={changing} client={withClients} />
+          {inReview.length > 0 && <SelectButton className="ml-auto" />}
         </div>
 
         {tab === "waiting" ? (
@@ -70,7 +74,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                   </div>
                   <div className="posts">
                     {items.map((c) => (
-                      <HoverLink key={c.id} href={`/creatives/${c.id}`} className="card">
+                      <div key={c.id} className="pickable">
+                      <HoverLink href={`/creatives/${c.id}`} className="card">
                         <div className="thumb">
                           {c.latestFileId && !c.latestFileId.startsWith("DEMO") && (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -90,6 +95,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
                           </div>
                         </div>
                       </HoverLink>
+                      <Pick ads={[{ id: c.id, status: c.status }]} name={c.title} />
+                      </div>
                     ))}
                   </div>
                 </section>
@@ -125,6 +132,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
             ))}
           </div>
         )}
+        </SelectAds>
       </div>
     </>
   );

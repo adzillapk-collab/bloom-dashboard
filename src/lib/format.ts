@@ -73,6 +73,9 @@ export function statusesFor(m: Who): Status[] {
   return ["brief", "editing", "review"];
 }
 
+/** What someone may do with several ads at once: the same as with one. */
+export const selectRules = (m: Who) => ({ approve: can.review(m), statuses: statusesFor(m), remove: can.create(m) });
+
 export function formatTimestamp(sec: number) {
   const m = Math.floor(sec / 60);
   const s = sec - m * 60;

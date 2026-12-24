@@ -23,6 +23,7 @@ import {
 } from "@/db/schema";
 import { AUTH_COOKIE } from "@/lib/auth";
 import { requireMember, startSession } from "@/lib/session";
+import { handOverFamilies } from "@/lib/families";
 import { clientSignsOff, creativeClientFor, hasEmail, isReviewerFor, requireTeam, visibleClientIds } from "@/lib/access";
 import { can, isTeamRole, statusLabel, statusesFor } from "@/lib/format";
 import { parseDriveFileId, isDriveFolderUrl, parseDriveFolderId, driveFolderUrl, driveViewUrl } from "@/lib/drive";
@@ -380,20 +381,6 @@ export async function updateDetails(creativeId: number, _: ActionState, fd: Form
   });
   refresh();
   return { ok: true };
-}
-
-/** Before originals are deleted: their oldest remaining variation takes over, so the family stays together. */
-async function handOverFamilies(ids: number[]) {
-  const orphans = await db
-    .select({ id: creatives.id, parentId: creatives.parentId })
-    .from(creatives)
-    .where(and(inArray(creatives.parentId, ids), notInArray(creatives.id, ids)))
-    .orderBy(asc(creatives.id));
-  for (const root of new Set(orphans.map((o) => o.parentId!))) {
-    const [next, ...rest] = orphans.filter((o) => o.parentId === root).map((o) => o.id);
-    await db.update(creatives).set({ parentId: null }).where(eq(creatives.id, next));
-    if (rest.length) await db.update(creatives).set({ parentId: next }).where(inArray(creatives.id, rest));
-  }
 }
 
 /** Delete one ad with its versions and notes, then go back to its campaign (or client). */
