@@ -7,7 +7,7 @@ import { drivePreviewUrl } from "@/lib/drive";
 const MIN_WIDTH = 340;
 
 /** Drive's player filling its (positioned) parent. In a narrow one it's laid out wider, then scaled down to fit. */
-export function DriveFrame({ fileId, title }: { fileId: string; title: string }) {
+export function DriveFrame({ fileId, title, autoPlay }: { fileId: string; title: string; /** Start by itself: only after a click on our own play button. */ autoPlay?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
 
@@ -24,7 +24,7 @@ export function DriveFrame({ fileId, title }: { fileId: string; title: string })
   return (
     <div ref={box} className="absolute inset-0 overflow-hidden rounded-[inherit] bg-black">
       <iframe
-        src={drivePreviewUrl(fileId)}
+        src={drivePreviewUrl(fileId) + (autoPlay ? "?autoplay=1" : "")}
         className="absolute left-0 top-0 max-w-none origin-top-left border-0"
         style={{ width: `${100 / scale}%`, height: `${100 / scale}%`, transform: scale < 1 ? `scale(${scale})` : undefined }}
         allow="autoplay; fullscreen"

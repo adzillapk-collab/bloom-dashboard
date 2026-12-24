@@ -55,7 +55,7 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
       <div className="thumb">
         {playing ? (
           <>
-            <DriveFrame fileId={ad.latestFileId} title={ad.title} />
+            <DriveFrame fileId={ad.latestFileId} title={ad.title} autoPlay />
             <button type="button" className="thumb-close" onClick={() => setPlaying(false)} aria-label="Stop playing" title="Stop">
               <X size={14} />
             </button>
@@ -101,7 +101,8 @@ export function AdCard({ ad, allowed }: { ad: AdCardData; allowed: Status[] }) {
         )}
       </div>
       <div className="card-body">
-        <HoverLink href={`/creatives/${ad.id}`}>
+        {/* Stretched over the card: anywhere that isn't the video or a button opens the ad. */}
+        <HoverLink href={`/creatives/${ad.id}`} className="card-link">
           <div className="card-title">{ad.title}</div>
         </HoverLink>
         {ad.meta && <div className="card-meta">{ad.meta}</div>}
